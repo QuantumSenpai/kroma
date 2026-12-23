@@ -21,6 +21,8 @@
     "bench": "node --env-file=.env tests/bench.ts",
     "test:offline": "vitest run tests/offline.test.ts tests/storage.test.ts",
     "test:recovery": "vitest run tests/recovery.test.ts tests/history-recovery.test.ts",
+    "test:photo": "vitest run tests/photo.test.ts",
+    "bench:photo": "node tests/photo-bench.ts",
     "test:sync": "vitest run tests/sync.test.ts",
     "test:browser": "node scripts/browser.ts",
     "probe:android": "node scripts/android-probe.ts",
@@ -42,6 +44,7 @@
     "postgres": "4.3.0",
     "zod": "4.6.7",
     "@noble/hashes": "2.5.1",
-    "dexie": "4.4.7"
+    "dexie": "4.4.7",
+    "pako": "3.0.3"
   }
 }

@@ -175,6 +175,9 @@ importers:
       dexie:
         specifier: 4.4.7
         version: 4.4.7
+      pako:
+        specifier: 3.0.3
+        version: 3.0.3
       postgres:
         specifier: 4.3.0
         version: 4.3.0
@@ -866,6 +869,9 @@ packages:
     resolution: {integrity: sha512-5vvB5+W7ePv+p3uqxi+RcW1XAzLW0/hxt3/4X4Lc4qHudzOhmBiBwOY6DRob4WnanAEGvNcLjF+KNOufrUoEQw==}
     engines: {node: '>=12.20.0'}
 
+  pako@3.0.3:
+    resolution: {integrity: sha512-tmrebBBYI5FOw8QICGwJNqE8fotC8R+gwcxOvoFNv+GKehOI6Lc6YBolNcQNnC4v96l1wt7rh102ifD4kVeZAQ==}
+
   picocolors@1.1.1:
     resolution: {integrity: sha512-xceH2snhtb5M9liqDsmEw56le376mTZkEX/jEb/RxNFyegNul7eNslCXP9FDj/Lcu0X8KEyMceP2ntpaHrDEVA==}
 
@@ -1394,6 +1400,8 @@ snapshots:
     optional: true
 
   obug@3.0.0: {}
+
+  pako@3.0.3: {}
 
   picocolors@1.1.1: {}
 

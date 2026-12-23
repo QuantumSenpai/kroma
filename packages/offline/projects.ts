@@ -1,3 +1,4 @@
+import {PhotoRecipe} from '../contracts/photo.ts'
 import {z} from 'zod'
 import {id,ProjectDocument} from '../contracts/media.ts'
 import {check,encode,read,type Tx} from './storage.ts'
@@ -130,6 +131,17 @@ export class Projects{
  h.document=ProjectDocument.parse({...h.document,...patch})
  if(deleted!==undefined)h.deleted=deleted
  }))
+ }
+ setPhoto(uuid:string,expected:number,layerId:string,recipe:PhotoRecipe|null,gesture?:string){
+ const settings=recipe===null?null:PhotoRecipe.parse(recipe)
+ const group=gesture===undefined?undefined:encode(['photo',layerId,z.string().min(1).max(120).parse(gesture)])
+ return this.s.run((tx,w)=>this.commit(tx,w,uuid,expected,h=>{
+ check(!h.deleted,'deleted')
+ const layer=h.document.layers.find(layer=>layer.id===layerId)
+ check(layer?.content.kind==='media','missing media layer')
+ if(settings)layer.content.photo=settings
+ else delete layer.content.photo
+ },group))
  }
  edit(uuid:string,expected:number,commands:Command[],group?:string){
  const list=z.array(Command).min(1).max(1000).parse(commands)

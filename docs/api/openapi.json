@@ -5,6 +5,436 @@
     "version": "1.0.0"
   },
   "components": {
+    "schemas": {
+      "PhotoRecipe": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "number",
+            "const": 1
+          },
+          "geometry": {
+            "type": "object",
+            "properties": {
+              "crop": {
+                "type": "object",
+                "properties": {
+                  "x": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "y": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "width": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "maximum": 1
+                  },
+                  "height": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "maximum": 1
+                  },
+                  "ratio": {
+                    "type": "number",
+                    "minimum": 0.01,
+                    "maximum": 100
+                  }
+                },
+                "required": [
+                  "x",
+                  "y",
+                  "width",
+                  "height"
+                ],
+                "additionalProperties": false
+              },
+              "flipX": {
+                "type": "boolean"
+              },
+              "flipY": {
+                "type": "boolean"
+              },
+              "rotation": {
+                "type": "number",
+                "minimum": -360,
+                "maximum": 360
+              },
+              "straighten": {
+                "type": "number",
+                "minimum": -45,
+                "maximum": 45
+              }
+            },
+            "additionalProperties": false
+          },
+          "light": {
+            "type": "object",
+            "properties": {
+              "exposure": {
+                "type": "number",
+                "minimum": -5,
+                "maximum": 5
+              },
+              "brightness": {
+                "type": "number",
+                "minimum": -1,
+                "maximum": 1
+              },
+              "contrast": {
+                "type": "number",
+                "minimum": -1,
+                "maximum": 1
+              },
+              "highlights": {
+                "type": "number",
+                "minimum": -1,
+                "maximum": 1
+              },
+              "shadows": {
+                "type": "number",
+                "minimum": -1,
+                "maximum": 1
+              },
+              "whites": {
+                "type": "number",
+                "minimum": -1,
+                "maximum": 1
+              },
+              "blacks": {
+                "type": "number",
+                "minimum": -1,
+                "maximum": 1
+              }
+            },
+            "additionalProperties": false
+          },
+          "colour": {
+            "type": "object",
+            "properties": {
+              "temperature": {
+                "type": "number",
+                "minimum": -1,
+                "maximum": 1
+              },
+              "tint": {
+                "type": "number",
+                "minimum": -1,
+                "maximum": 1
+              },
+              "saturation": {
+                "type": "number",
+                "minimum": -1,
+                "maximum": 1
+              },
+              "vibrance": {
+                "type": "number",
+                "minimum": -1,
+                "maximum": 1
+              },
+              "monochrome": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false
+          },
+          "curves": {
+            "type": "object",
+            "properties": {
+              "master": {
+                "minItems": 2,
+                "maxItems": 32,
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    }
+                  ],
+                  "items": false,
+                  "minItems": 2,
+                  "maxItems": 2
+                }
+              },
+              "red": {
+                "minItems": 2,
+                "maxItems": 32,
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    }
+                  ],
+                  "items": false,
+                  "minItems": 2,
+                  "maxItems": 2
+                }
+              },
+              "green": {
+                "minItems": 2,
+                "maxItems": 32,
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    }
+                  ],
+                  "items": false,
+                  "minItems": 2,
+                  "maxItems": 2
+                }
+              },
+              "blue": {
+                "minItems": 2,
+                "maxItems": 32,
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    }
+                  ],
+                  "items": false,
+                  "minItems": 2,
+                  "maxItems": 2
+                }
+              }
+            },
+            "additionalProperties": false
+          },
+          "mixer": {
+            "maxItems": 12,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "centre": {
+                  "type": "number",
+                  "minimum": 0,
+                  "exclusiveMaximum": 360
+                },
+                "width": {
+                  "type": "number",
+                  "minimum": 1,
+                  "maximum": 180
+                },
+                "hue": {
+                  "type": "number",
+                  "minimum": -180,
+                  "maximum": 180
+                },
+                "saturation": {
+                  "type": "number",
+                  "minimum": -1,
+                  "maximum": 1
+                },
+                "luminance": {
+                  "type": "number",
+                  "minimum": -1,
+                  "maximum": 1
+                }
+              },
+              "required": [
+                "centre",
+                "width",
+                "hue",
+                "saturation",
+                "luminance"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "grading": {
+            "type": "object",
+            "properties": {
+              "shadows": {
+                "type": "object",
+                "properties": {
+                  "hue": {
+                    "type": "number",
+                    "minimum": 0,
+                    "exclusiveMaximum": 360
+                  },
+                  "saturation": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "luminance": {
+                    "type": "number",
+                    "minimum": -1,
+                    "maximum": 1
+                  }
+                },
+                "required": [
+                  "hue",
+                  "saturation",
+                  "luminance"
+                ],
+                "additionalProperties": false
+              },
+              "midtones": {
+                "type": "object",
+                "properties": {
+                  "hue": {
+                    "type": "number",
+                    "minimum": 0,
+                    "exclusiveMaximum": 360
+                  },
+                  "saturation": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "luminance": {
+                    "type": "number",
+                    "minimum": -1,
+                    "maximum": 1
+                  }
+                },
+                "required": [
+                  "hue",
+                  "saturation",
+                  "luminance"
+                ],
+                "additionalProperties": false
+              },
+              "highlights": {
+                "type": "object",
+                "properties": {
+                  "hue": {
+                    "type": "number",
+                    "minimum": 0,
+                    "exclusiveMaximum": 360
+                  },
+                  "saturation": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "luminance": {
+                    "type": "number",
+                    "minimum": -1,
+                    "maximum": 1
+                  }
+                },
+                "required": [
+                  "hue",
+                  "saturation",
+                  "luminance"
+                ],
+                "additionalProperties": false
+              },
+              "balance": {
+                "type": "number",
+                "minimum": -1,
+                "maximum": 1
+              },
+              "blending": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            },
+            "additionalProperties": false
+          },
+          "detail": {
+            "type": "object",
+            "properties": {
+              "sharpen": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "radius": {
+                "type": "number",
+                "minimum": 0.5,
+                "maximum": 8
+              },
+              "clarity": {
+                "type": "number",
+                "minimum": -1,
+                "maximum": 1
+              },
+              "texture": {
+                "type": "number",
+                "minimum": -1,
+                "maximum": 1
+              },
+              "blur": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 12
+              },
+              "grain": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "seed": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "vignette": {
+                "type": "number",
+                "minimum": -1,
+                "maximum": 1
+              },
+              "falloff": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "additionalProperties": false
+      }
+    },
     "securitySchemes": {
       "bearer": {
         "type": "http",
@@ -1228,6 +1658,9 @@
                                           "pattern": "^[0-9a-f-]+$"
                                         }
                                       ]
+                                    },
+                                    "photo": {
+                                      "$ref": "#/components/schemas/PhotoRecipe"
                                     }
                                   },
                                   "required": [
@@ -1638,6 +2071,9 @@
                                                 "pattern": "^[0-9a-f-]+$"
                                               }
                                             ]
+                                          },
+                                          "photo": {
+                                            "$ref": "#/components/schemas/PhotoRecipe"
                                           }
                                         },
                                         "required": [
@@ -2151,6 +2587,9 @@
                                                       "pattern": "^[0-9a-f-]+$"
                                                     }
                                                   ]
+                                                },
+                                                "photo": {
+                                                  "$ref": "#/components/schemas/PhotoRecipe"
                                                 }
                                               },
                                               "required": [
@@ -2667,6 +3106,9 @@
                                                 "pattern": "^[0-9a-f-]+$"
                                               }
                                             ]
+                                          },
+                                          "photo": {
+                                            "$ref": "#/components/schemas/PhotoRecipe"
                                           }
                                         },
                                         "required": [
@@ -3153,6 +3595,9 @@
                                           "pattern": "^[0-9a-f-]+$"
                                         }
                                       ]
+                                    },
+                                    "photo": {
+                                      "$ref": "#/components/schemas/PhotoRecipe"
                                     }
                                   },
                                   "required": [
@@ -3563,6 +4008,9 @@
                                                 "pattern": "^[0-9a-f-]+$"
                                               }
                                             ]
+                                          },
+                                          "photo": {
+                                            "$ref": "#/components/schemas/PhotoRecipe"
                                           }
                                         },
                                         "required": [
@@ -4085,6 +4533,9 @@
                                                 "pattern": "^[0-9a-f-]+$"
                                               }
                                             ]
+                                          },
+                                          "photo": {
+                                            "$ref": "#/components/schemas/PhotoRecipe"
                                           }
                                         },
                                         "required": [
@@ -6713,6 +7164,9 @@
                                           "pattern": "^[0-9a-f-]+$"
                                         }
                                       ]
+                                    },
+                                    "photo": {
+                                      "$ref": "#/components/schemas/PhotoRecipe"
                                     }
                                   },
                                   "required": [
@@ -7032,6 +7486,9 @@
                                             "pattern": "^[0-9a-f-]+$"
                                           }
                                         ]
+                                      },
+                                      "photo": {
+                                        "$ref": "#/components/schemas/PhotoRecipe"
                                       }
                                     },
                                     "required": [
@@ -7437,6 +7894,9 @@
                                                   "pattern": "^[0-9a-f-]+$"
                                                 }
                                               ]
+                                            },
+                                            "photo": {
+                                              "$ref": "#/components/schemas/PhotoRecipe"
                                             }
                                           },
                                           "required": [
@@ -7833,6 +8293,9 @@
                                           "pattern": "^[0-9a-f-]+$"
                                         }
                                       ]
+                                    },
+                                    "photo": {
+                                      "$ref": "#/components/schemas/PhotoRecipe"
                                     }
                                   },
                                   "required": [
@@ -8152,6 +8615,9 @@
                                             "pattern": "^[0-9a-f-]+$"
                                           }
                                         ]
+                                      },
+                                      "photo": {
+                                        "$ref": "#/components/schemas/PhotoRecipe"
                                       }
                                     },
                                     "required": [
@@ -8566,6 +9032,9 @@
                                             "pattern": "^[0-9a-f-]+$"
                                           }
                                         ]
+                                      },
+                                      "photo": {
+                                        "$ref": "#/components/schemas/PhotoRecipe"
                                       }
                                     },
                                     "required": [
@@ -9076,6 +9545,9 @@
                                                       "pattern": "^[0-9a-f-]+$"
                                                     }
                                                   ]
+                                                },
+                                                "photo": {
+                                                  "$ref": "#/components/schemas/PhotoRecipe"
                                                 }
                                               },
                                               "required": [
@@ -9576,6 +10048,9 @@
                                           "pattern": "^[0-9a-f-]+$"
                                         }
                                       ]
+                                    },
+                                    "photo": {
+                                      "$ref": "#/components/schemas/PhotoRecipe"
                                     }
                                   },
                                   "required": [
@@ -9986,6 +10461,9 @@
                                                 "pattern": "^[0-9a-f-]+$"
                                               }
                                             ]
+                                          },
+                                          "photo": {
+                                            "$ref": "#/components/schemas/PhotoRecipe"
                                           }
                                         },
                                         "required": [
@@ -10501,6 +10979,9 @@
                                                     "pattern": "^[0-9a-f-]+$"
                                                   }
                                                 ]
+                                              },
+                                              "photo": {
+                                                "$ref": "#/components/schemas/PhotoRecipe"
                                               }
                                             },
                                             "required": [
@@ -10922,6 +11403,9 @@
                                                     "pattern": "^[0-9a-f-]+$"
                                                   }
                                                 ]
+                                              },
+                                              "photo": {
+                                                "$ref": "#/components/schemas/PhotoRecipe"
                                               }
                                             },
                                             "required": [
@@ -11814,6 +12298,9 @@
                                                     "pattern": "^[0-9a-f-]+$"
                                                   }
                                                 ]
+                                              },
+                                              "photo": {
+                                                "$ref": "#/components/schemas/PhotoRecipe"
                                               }
                                             },
                                             "required": [
@@ -12146,6 +12633,9 @@
                                                     "pattern": "^[0-9a-f-]+$"
                                                   }
                                                 ]
+                                              },
+                                              "photo": {
+                                                "$ref": "#/components/schemas/PhotoRecipe"
                                               }
                                             },
                                             "required": [
@@ -13016,6 +13506,9 @@
                                                               "pattern": "^[0-9a-f-]+$"
                                                             }
                                                           ]
+                                                        },
+                                                        "photo": {
+                                                          "$ref": "#/components/schemas/PhotoRecipe"
                                                         }
                                                       },
                                                       "required": [
@@ -13728,6 +14221,9 @@
                                                           "pattern": "^[0-9a-f-]+$"
                                                         }
                                                       ]
+                                                    },
+                                                    "photo": {
+                                                      "$ref": "#/components/schemas/PhotoRecipe"
                                                     }
                                                   },
                                                   "required": [

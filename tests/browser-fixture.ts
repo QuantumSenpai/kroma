@@ -241,3 +241,5 @@ export async function verifySync(initial: boolean, opfs: boolean) {
  await verifySyncRestart(spaces,initial,()=>{principal=probeOwner})
  }finally{await spaces.close()}
 }
+
+export {photoProbe} from "./photo-probe.ts";

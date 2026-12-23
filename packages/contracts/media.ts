@@ -1,3 +1,4 @@
+import { PhotoRecipe } from "./photo.ts";
 import { z } from "zod";
 export const id = z.uuid().regex(/^[0-9a-f-]+$/);
 const version = { schemaVersion: z.literal(1) };
@@ -47,7 +48,7 @@ export const Layer = object({
 	id,
 	opacity: unit,
 	content: z.discriminatedUnion("kind", [
-		object({ kind: z.literal("media"), assetId: id }),
+		object({ kind: z.literal("media"), assetId: id, photo: PhotoRecipe.optional() }),
 		object({
 			kind: z.literal("text"),
 			text: z.string().max(4096),

@@ -3,7 +3,14 @@ import { z } from "zod";
 import { routes } from "./routes.ts";
 import { failure, status } from "../../packages/contracts/api.ts";
 import { id } from "../../packages/contracts/media.ts";
-const schema = (s: z.ZodType) => z.toJSONSchema(s, { io: "input" });
+import { PhotoRecipe } from "../../packages/contracts/photo.ts";
+const photoRef = "#/components/schemas/PhotoRecipe";
+const schema = (s: z.ZodType) => z.toJSONSchema(s, { io: "input", override(ctx) {
+ if(ctx.zodSchema===PhotoRecipe){
+ for(const key of Object.keys(ctx.jsonSchema))delete ctx.jsonSchema[key];
+ ctx.jsonSchema.$ref=photoRef;
+ }
+} });
 const content = (s: z.ZodType) => ({
 	"application/json": { schema: schema(s) },
 });
@@ -49,5 +56,5 @@ for (const r of [
 }
 writeFileSync(
 	"docs/api/openapi.json",
-	`${JSON.stringify({ openapi: "3.1.0", info: { title: "Kroma", version: "1.0.0" }, components: { securitySchemes: { bearer: { type: "http", scheme: "bearer" } } }, paths }, null, 2)}\n`,
+	`${JSON.stringify({ openapi: "3.1.0", info: { title: "Kroma", version: "1.0.0" }, components: { schemas: { PhotoRecipe: z.toJSONSchema(PhotoRecipe,{io:"input"}) }, securitySchemes: { bearer: { type: "http", scheme: "bearer" } } }, paths }, null, 2)}\n`,
 );

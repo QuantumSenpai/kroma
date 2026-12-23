@@ -8,6 +8,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
+const is03 = process.argv.includes("--03");
 const is02d = process.argv.includes("--02d");
 const is02c = process.argv.includes("--02c");
 const root = mkdtempSync(join(tmpdir(), "kroma-probe-"));
@@ -19,6 +20,7 @@ const files = [
 	"apps/mobile/storage.ts",
 	"tests/storage-probe.ts",
 	"packages/contracts/api.ts",
+ "packages/contracts/photo.ts",
 	"packages/contracts/media.ts",
 	...["storage", "workspace", "projects", "media", "png"].map(
 		(name) => `packages/offline/${name}.ts`,
@@ -33,6 +35,7 @@ if (is02c) {
 	);
 }
 if(is02d) files.push("tests/sync-probe.ts","packages/offline/sync.ts");
+if(is03) files.push("tests/photo-probe.ts",...["decode","geometry","colour","render"].map(name=>"packages/offline/photo/"+name+".ts"));
 for (const file of files) {
 	const dest = join(root, file);
 	mkdirSync(dirname(dest), { recursive: true });
@@ -40,7 +43,17 @@ for (const file of files) {
 }
 
 const runId = crypto.randomUUID();
-if (is02d) {
+if(is03){
+ const {photoProbe}=await import("../tests/photo-probe.ts");
+ const {png}=await import("../tests/fixture.ts");
+ const bytes=[...png(43)];
+ const {pixels}=await photoProbe(bytes);
+ writeFileSync(join(root,"index.js"),`import {registerRootComponent} from "expo";
+import {photoProbe} from "./tests/photo-probe.ts";
+registerRootComponent(()=>null);
+(async()=>{for(let i=0;i<4;i++) console.info("KROMA_03 PASS",JSON.stringify(await photoProbe(${JSON.stringify(bytes)},${JSON.stringify(pixels)})))})().catch(e=>console.error("KROMA_03 FAIL",e.message));
+`);
+} else if (is02d) {
  writeFileSync(join(root,"index.js"),`import {registerRootComponent} from "expo";
 import {mobile} from "./apps/mobile/storage.ts";
 import {probeOwner,verifySyncRestart} from "./tests/sync-probe.ts";

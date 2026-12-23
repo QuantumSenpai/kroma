@@ -48,7 +48,8 @@ it('connects independent devices, replays a committed request, forks competing e
  return refreshes?account.token:'expired'
  })
  const asset=await importMedia(a.s,source(png()))
- const project=await a.p.create('original','photo',{layers:[layer(asset.id)]})
+ const media=layer(asset.id)
+ const project=await a.p.create('original','photo',{layers:[{...media,content:{kind:'media',assetId:asset.id,photo:{version:1,light:{exposure:.5}}}}]})
  const first=new Sync(a.s,account.user,transport)
  await expect(first.run()).rejects.toThrow('fetch failed')
  expect(drop).toBe(false)
