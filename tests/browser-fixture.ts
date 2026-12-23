@@ -1,5 +1,6 @@
 import { Dexie } from "dexie";
 import { schema, web } from "../apps/web/storage.ts";
+import { probeOwner, verifySyncRestart } from "./sync-probe.ts";
 import { Workspaces } from "../packages/offline/workspace.ts";
 import { Projects } from "../packages/offline/projects.ts";
 import { available, importMedia } from "../packages/offline/media.ts";
@@ -186,4 +187,57 @@ export async function checkStorageBoundaries() {
 	} finally {
 		Reflect.deleteProperty(storage, "getDirectory");
 	}
+}
+
+import { seedRecoveryProbe, verifyRecoveryProbe } from "./recovery-probe.ts";
+
+export async function seed02c({ opfs }: { opfs: boolean }) {
+	const name = "recovery-02c-" + (opfs ? "opfs" : "blob");
+	const store = await web(name, opfs);
+	check(store.opfs === opfs, "storage backend");
+	const spaces = new Workspaces(store.database, store.files);
+	try {
+		await seedRecoveryProbe(spaces, opfs ? "web-opfs" : "web-blob", () =>
+			crypto.randomUUID(),
+		);
+	} finally {
+		await spaces.close();
+	}
+}
+
+export async function verify02c({
+	opfs,
+	peerArchive,
+	expectedPeerPrefix,
+}: {
+	opfs: boolean;
+	peerArchive?: number[];
+	expectedPeerPrefix?: string;
+}) {
+	const name = "recovery-02c-" + (opfs ? "opfs" : "blob");
+	const store = await web(name, opfs);
+	check(store.opfs === opfs, "storage backend");
+	const spaces = new Workspaces(store.database, store.files);
+	try {
+		const result = await verifyRecoveryProbe(
+			spaces,
+			peerArchive ? new Uint8Array(peerArchive) : undefined,
+			expectedPeerPrefix,
+		);
+		return {
+			exported: [...result.exported],
+			exportedDigest: result.exportedDigest,
+		};
+	} finally {
+		await spaces.close();
+	}
+}
+
+export async function verifySync(initial: boolean, opfs: boolean) {
+ const store = await web('sync-restart-'+(opfs?'opfs':'blob'),opfs)
+ let principal: string|null = initial ? null : probeOwner
+ const spaces = new Workspaces(store.database,store.files,()=>principal)
+ try {
+ await verifySyncRestart(spaces,initial,()=>{principal=probeOwner})
+ }finally{await spaces.close()}
 }

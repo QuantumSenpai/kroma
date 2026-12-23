@@ -45,6 +45,9 @@ export type Job = {
 	attempts: number;
 	retryAfter: number;
 	failed?: string;
+	base?: number;
+	owner?: string;
+	device?: string;
 };
 export type Workspace = {
 	schemaVersion: 1;
@@ -54,6 +57,7 @@ export type Workspace = {
 	enabled: boolean;
 	platform?: "web" | "ios" | "android";
 	started?: boolean;
+	consentGeneration?: number;
 	sequence: number;
 };
 export const integrity = (doc: Doc) =>
@@ -91,6 +95,20 @@ export async function enqueue(
 	h: Head,
 	uuid: () => string,
 ) {
+	const k = key(h.kind, h.id);
+	const pendingSeq = await tx.get("pending/" + k);
+	const seq =
+		pendingSeq === undefined ? undefined : Number.parseInt(pendingSeq, 10);
+	const latest =
+		seq !== undefined && Number.isSafeInteger(seq) && seq > 0
+			? await read<Job>(tx, "queue/" + pad(seq))
+			: undefined;
+	const base =
+		!latest || latest.kind !== h.kind || latest.id !== h.id
+			? h.server
+			: latest.base === undefined
+				? undefined
+				: latest.base + 1;
 	const job: Job = {
 		seq: ++w.sequence,
 		operationId: uuid(),
@@ -100,6 +118,9 @@ export async function enqueue(
 		document: h.deleted ? null : h.document,
 		attempts: 0,
 		retryAfter: 0,
+		...(base === undefined ? {} : { base }),
+		...(w.owner === null ? {} : { owner: w.owner }),
+		device: w.device,
 	};
 	await tx.put(queueKey(job), encode(job));
 	await tx.put("pending/" + key(h.kind, h.id), String(job.seq));
@@ -139,11 +160,13 @@ export async function save(
 		};
 		if (previous) await tx.del(recent(h.id, JSON.parse(previous).modified));
 		if (!h.deleted) await tx.put(recent(h.id, h.modified), encode(summary));
-		await tx.put("hash/" + h.id, integrity(doc));
+		const docHash = integrity(doc);
+		await tx.put("hash/" + h.id, docHash);
 		await tx.put("index/" + h.id, encode(summary));
 		const revisionKey = "revision/" + h.id + "/" + pad(h.revision);
 		check(!(await tx.get(revisionKey)), "revision exists");
 		await tx.put(revisionKey, value);
+		await tx.put("revhash/" + h.id + "/" + pad(h.revision), docHash);
 	}
 	if (h.deleted) await tx.put("tomb/" + k, encode(h.revision));
 	else await tx.del("tomb/" + k);
@@ -436,6 +459,7 @@ export async function consent(s: Session, enabled: boolean) {
 			}
 		}
 		if (enabled) w.started = true;
+		if (enabled !== w.enabled) w.consentGeneration = (w.consentGeneration ?? 0) + 1;
 		w.enabled = enabled;
 	});
 }

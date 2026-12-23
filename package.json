@@ -20,7 +20,7 @@
     "db:env": "node scripts/local.ts",
     "bench": "node --env-file=.env tests/bench.ts",
     "test:offline": "vitest run tests/offline.test.ts tests/storage.test.ts",
-    "test:recovery": "vitest run tests/recovery.test.ts",
+    "test:recovery": "vitest run tests/recovery.test.ts tests/history-recovery.test.ts",
     "test:sync": "vitest run tests/sync.test.ts",
     "test:browser": "node scripts/browser.ts",
     "probe:android": "node scripts/android-probe.ts",

@@ -1,10 +1,12 @@
+import {createServer} from 'node:http'
+import {once} from 'node:events'
 import {expect,it} from 'vitest'
 import {local,signup} from '../packages/test-utils/local.ts'
 import {fixture,layer,png,source} from './fixture.ts'
 import {createApp} from '../apps/api/app.ts'
 import {Sync,http} from '../packages/offline/sync.ts'
 import {Projects} from '../packages/offline/projects.ts'
-import {importMedia} from '../packages/offline/media.ts'
+import {importMedia,stream} from '../packages/offline/media.ts'
 import {library} from '../packages/offline/workspace.ts'
 it('connects independent devices, replays a committed request, forks competing edits and preserves deletion conflicts',async({onTestFinished})=>{
  const {app,close}=createApp(local(),500,()=>{})
@@ -14,20 +16,42 @@ it('connects independent devices, replays a committed request, forks competing e
  onTestFinished(a.close);onTestFinished(b.close)
  let drop=true,refreshes=0
  const paths:string[]=[]
- const transport=http('http://127.0.0.1',account.user,async refresh=>{
+ const server=createServer(async(req,res)=>{
+ try {
+ const path=req.url??'/'
+ paths.push(path)
+ const chunks=await Array.fromAsync(req)
+ const response=await app.request(path,{
+ method:req.method??'GET',
+ headers:{Authorization:req.headers.authorization??'','Content-Type':'application/json'},
+ ...(chunks.length?{body:Buffer.concat(chunks).toString('utf8')}:{})
+ })
+ if(drop && path.endsWith('/push') && response.ok){
+ drop=false
+ req.socket.destroy()
+ return
+ }
+ res.writeHead(response.status,{'Content-Type':'application/json'})
+ res.end(await response.text())
+ }catch{res.destroy()}
+ })
+ server.listen(0,'127.0.0.1')
+ await once(server,'listening')
+ onTestFinished(()=>new Promise<void>((resolve,reject)=>{
+ server.close(e=>e?reject(e):resolve())
+ server.closeAllConnections()
+ }))
+ const address=server.address()
+ if(!address||typeof address==='string')throw Error('missing loopback port')
+ const transport=http('http://127.0.0.1:'+address.port,account.user,async refresh=>{
  if(refresh)refreshes++
  return refreshes?account.token:'expired'
- },async(url,init)=>{
- const path=new URL(String(url)).pathname
- paths.push(path)
- const res=await app.request(String(url),init)
- if(drop&&path.endsWith('/push')&&res.ok){drop=false;throw Error('lost response')}
- return res
  })
  const asset=await importMedia(a.s,source(png()))
  const project=await a.p.create('original','photo',{layers:[layer(asset.id)]})
  const first=new Sync(a.s,account.user,transport)
- await expect(first.run()).rejects.toThrow('lost response')
+ await expect(first.run()).rejects.toThrow('fetch failed')
+ expect(drop).toBe(false)
  const s=await a.restart()
  const left=new Sync(s,account.user,transport),right=new Sync(b.s,account.user,transport)
  const p=new Projects(s)
@@ -55,6 +79,12 @@ it('connects independent devices, replays a committed request, forks competing e
  const kept=await right.resolve('projects',h.id,'local')
  expect((await b.p.open(kept??'')).document.name).toBe('kept')
  await right.run()
+ await p.restore(h.id,(await p.open(h.id)).revision,1)
+ await left.run()
+ expect((await left.status()).conflicts[0]?.deleted).toBe(true)
+ const restored=await left.resolve('projects',h.id,'both')
+ expect((await p.open(restored??'')).document.name).toBe('original')
+ await left.run()
  const preset={schemaVersion:1,name:'one',edits:[],intensity:1}
  const template={schemaVersion:1,name:'one',layers:[],width:1,height:1}
  for(const [kind,doc] of [['presets',preset],['templates',template]] as const){
@@ -66,4 +96,14 @@ it('connects independent devices, replays a committed request, forks competing e
  await right.resolve(kind,id,'remote')
  }
  expect((await right.status()).state).toBe('synced')
+ expect(paths.filter(path=>/upload-url|download-url|complete/.test(path))).toEqual([])
+ const chunks=await Array.fromAsync(stream(s,asset))
+ expect(Buffer.concat(chunks)).toEqual(png())
+ const device=await b.s.run(async(_,w)=>w.device)
+ const revoked=await app.request('/v1/devices/'+device,{method:'DELETE',headers:{Authorization:'Bearer '+account.token,'Content-Type':'application/json'},body:JSON.stringify({baseRevision:1})})
+ expect(revoked.ok).toBe(true)
+ const pending=await b.p.create('revoked offline edit')
+ await expect(right.run()).rejects.toThrow()
+ expect((await right.status()).jobs.map(j=>j.id)).toContain(pending.id)
+ expect((await b.p.open(pending.id)).document.name).toBe('revoked offline edit')
 },30000)

@@ -18,6 +18,6 @@ Start with the [session protocol](../AGENTS.md), [live checkpoint](handoff.md), 
 - [Offline storage and archive](architecture/offline.md) · [sync protocol](architecture/sync.md) · [graphics, Auto and assistant specifications](architecture/graphics-engine.md) · [planned private usage hub](architecture/developer-usage.md)
 - [API and Auth](api/README.md) · [OpenAPI](api/openapi.json) · [historical v1 schemas](api/legacy-v1.json) · [regression coverage](api/regression.md)
 - [One API](decisions/0001.md) · [permanent scope and workbook provenance](decisions/0002-static-scope.md)
-- [Public evidence and social metrics](research/evidence.md) · [02A inventory, diff and test results](verification/02a.md) · [02B storage qualification](verification/02b.md)
+- [Public evidence and social metrics](research/evidence.md) · [02A inventory, diff and test results](verification/02a.md) · [02B storage qualification](verification/02b.md) · [02C review findings](verification/02c-review.md) · [02C history, autosave and recovery](verification/02c.md) · [02D optional sync and platform evidence](verification/02d.md)
 
 If interrupted during reorganization, compare both columns and current disk contents before assuming a file is lost. Preserve any newer local edits.

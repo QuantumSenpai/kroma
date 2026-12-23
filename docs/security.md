@@ -30,6 +30,10 @@ No account enrollment, telemetry, publishing or AI calls in 02A. The [private da
 
 Headless checks exclude the Expo host toolchain. Earlier wildcard peer installation reported two minimatch advisories under Expo fingerprinting and a plist advisory under prebuild tooling. A future host must supply Expo, React and React Native explicitly and receive its own dependency audit.
 
+### 02D application boundary
+
+Optional metadata sync stays behind explicit per-workspace consent after claim. Queue jobs and cursors are bound to workspace, account and device; responses arriving after sign-out, account switch or consent-off are discarded without mutating local state. Revoked devices receive 404 from sync pushes/pulls and their queued local documents remain preserved. Only project/preset/template metadata and media descriptors travel over the sync endpoints; original bytes are never read for upload automatically and only explicit upload/download signing calls touch the private originals bucket. Requests use the existing bounded body/rate limits, RLS, owner advisory lock, transactional receipt replay and whole-batch rollback. Unsupported and legacy documents stay opaque and are never converted or overwritten by pull or push.
+
 ### 02B application boundary
 
 Treat raw storage adapters as host-only capabilities. Recheck identity around asynchronous operations, revoke session handles on identity transitions and limit access to workspace-owned parts. Reject unknown shapes before replacement. Verify rollback and preserve staged data on ambiguous storage errors. Use synthetic media in a disposable emulator with no credentials or remote services. Call Workspaces.lock() at every auth transition including sign-out, before changing the trusted principal. Discard handles after switching. Reopen with a matching owner. No raw untrusted callbacks are permitted in Session.run, which is a trusted engine interface. The test uses synthetic owner UUIDs and exercises local isolation independently of cloud authentication.
@@ -37,3 +41,5 @@ Treat raw storage adapters as host-only capabilities. Recheck identity around as
 ### 02B dependency decision
 
 Entry audit flagged the repository's pnpm 12.9.1 pin under [GHSA-jg5c-8mvg-5wph](https://github.com/advisories/GHSA-jg5c-8mvg-5wph). Moved the repository, Docker and CI pins to [12.10.0](https://github.com/pnpm/pnpm/releases/tag/v12.10.0), keeping the application graph fixed. The temporary Expo Go host also reported inherited [plist](https://github.com/advisories/GHSA-rwwr-mcmf-whxp) and [minimatch](https://github.com/advisories/GHSA-c859-jr93-m5j4) advisories. Pinned patched transitive versions in the isolated test host only. Both audits and the [locked probe](verification/02b.md) passed. Keep native build dependencies out of the application graph.
+
+Pause followed by immediate opt-in must invalidate outstanding work from the previous consent period.

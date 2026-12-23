@@ -1,7 +1,7 @@
-import { changes, entity } from "../packages/contracts/api.ts";
+import { changes, entity, Mutation } from "../packages/contracts/api.ts";
 import { pullPage } from "../packages/database/sync.ts";
 import postgres from "postgres";
-import { createHmac } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { crc32, deflateSync } from "node:zlib";
 import { expect, it, beforeAll, afterAll } from "vitest";
 import { createClient } from "@supabase/supabase-js";
@@ -173,18 +173,21 @@ it("replays operations, detects conflicts, rolls back batches and propagates tom
 	};
 	const push = (operations: unknown[], code = 200) =>
 		call("POST", "sync/push", { deviceId, operations }, a.token, code);
-	const result = await push([op]);
+	const [result, duplicate] = await Promise.all([push([op]), push([op])]);
+	expect(duplicate).toEqual(result);
 	expect(await push([op])).toEqual(result);
 	await push([{ ...op, id: uuid() }], 409);
 	const rolled = uuid();
+	const rolledOp = { ...op, id: rolled, operationId: uuid() };
 	await push(
 		[
-			{ ...op, id: rolled, operationId: uuid() },
+			rolledOp,
 			{ ...op, operationId: uuid(), action: "update", baseRevision: 9 },
 		],
 		409,
 	);
 	await call("GET", `projects/${rolled}`, undefined, a.token, 404);
+	await push([rolledOp]);
 	await push([
 		{
 			resource: "projects",
@@ -210,6 +213,20 @@ it("replays operations, detects conflicts, rolls back batches and propagates tom
 	}
 	expect(deleted).toBe(true);
 	await call("GET", `sync/pull?deviceId=${deviceId}`, undefined, b.token, 404);
+});
+it("replays receipts written with the original v1 fingerprint",async()=>{
+ const op=Mutation.parse({operationId:uuid(),id:uuid(),action:"create",resource:"projects",document:project});
+ const db=database(env.DATABASE_URL);
+ const receipt={id:op.id,operationId:op.operationId,revision:1};
+ try{
+ await db.run(a.user,async tx=>{
+ await write(tx,"projects",op);
+ const hash=createHash("sha256").update(JSON.stringify(op)).digest("hex");
+ await tx`insert into idempotency_keys(owner_id,id,fingerprint,result) values(${a.user},${op.operationId},${hash},${tx.json(receipt)})`;
+ });
+ }finally{await db.close()}
+ const replay={document:{layers:[],name:"test",...v},resource:op.resource,id:op.id,action:op.action,operationId:op.operationId};
+ expect(await call("POST","sync/push",{deviceId,operations:[replay]})).toEqual({results:[receipt]});
 });
 it("rejects malformed input and handles library CRUD", async () => {
 	const template = { ...project, width: 16, height: 9 };

@@ -7,10 +7,14 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+
+const is02d = process.argv.includes("--02d");
+const is02c = process.argv.includes("--02c");
 const root = mkdtempSync(join(tmpdir(), "kroma-probe-"));
 for (const file of ["package.json", "package-lock.json", "app.json"])
 	copyFileSync(join("tools/android-probe", file), join(root, file));
-for (const file of [
+
+const files = [
 	"apps/mobile/probe.ts",
 	"apps/mobile/storage.ts",
 	"tests/storage-probe.ts",
@@ -19,16 +23,79 @@ for (const file of [
 	...["storage", "workspace", "projects", "media", "png"].map(
 		(name) => `packages/offline/${name}.ts`,
 	),
-]) {
+];
+if (is02c) {
+	files.push(
+		"apps/mobile/probe-02c.ts",
+		"tests/recovery-probe.ts",
+		"packages/offline/autosave.ts",
+		"packages/offline/archive.ts",
+	);
+}
+if(is02d) files.push("tests/sync-probe.ts","packages/offline/sync.ts");
+for (const file of files) {
 	const dest = join(root, file);
 	mkdirSync(dirname(dest), { recursive: true });
 	copyFileSync(file, dest);
 }
-writeFileSync(
-	join(root, "index.js"),
-	readFileSync("tools/android-probe/index.js", "utf8").replace(
-		"RUN_ID",
-		crypto.randomUUID(),
-	),
-);
+
+const runId = crypto.randomUUID();
+if (is02d) {
+ writeFileSync(join(root,"index.js"),`import {registerRootComponent} from "expo";
+import {mobile} from "./apps/mobile/storage.ts";
+import {probeOwner,verifySyncRestart} from "./tests/sync-probe.ts";
+registerRootComponent(()=>null);
+async function run(){
+ let principal=probeOwner;
+ const spaces=await mobile(()=>principal,"kroma-probe-02d-${runId}.db");
+ try{
+ const initial=(await spaces.list()).length===0;
+ if(initial)principal=null;
+ await verifySyncRestart(spaces,initial,()=>{principal=probeOwner});
+ console.info("KROMA_PROBE_02D PASS "+(initial?"SEED":"RESTART"));
+ }finally{await spaces.close()}
+}
+run().catch(e=>console.error("KROMA_PROBE_02D FAIL",e.message));
+`);
+} else if (is02c) {
+	const peerPath = process.env.KROMA_PEER_ARCHIVE_PATH;
+	const peerPrefix = process.env.KROMA_PEER_ARCHIVE_PREFIX ?? "web-opfs";
+	const peerB64 = peerPath ? readFileSync(peerPath).toString("base64") : "";
+	writeFileSync(
+		join(root, "peer-archive.js"),
+		`export const peerArchiveBase64 = ${JSON.stringify(peerB64)};\nexport const expectedPeerPrefix = ${JSON.stringify(peerPrefix)};\n`,
+	);
+	writeFileSync(
+		join(root, "index.js"),
+		`import { registerRootComponent } from "expo";
+import { probe02c } from "./apps/mobile/probe-02c.ts";
+import { peerArchiveBase64, expectedPeerPrefix } from "./peer-archive.js";
+registerRootComponent(() => null);
+probe02c("kroma-probe-02c-${runId}.db", peerArchiveBase64 || undefined, expectedPeerPrefix)
+	.then((res) => {
+		console.info("KROMA_PROBE_02C PASS " + res.stage);
+		if (res.exportedBase64) {
+			console.info("KROMA_02C_DIGEST " + res.exportedDigest);
+			const b64 = res.exportedBase64;
+			const size = 900;
+			for (let i = 0; i < b64.length; i += size) {
+				console.info("KROMA_02C_CHUNK " + (i / size) + " " + b64.slice(i, i + size));
+			}
+			console.info("KROMA_02C_END " + Math.ceil(b64.length / size));
+		}
+	})
+	.catch((error) => {
+		console.error("KROMA_PROBE_02C FAIL", error && error.name, error && error.message, error && error.stack);
+	});
+`,
+	);
+} else {
+	writeFileSync(
+		join(root, "index.js"),
+		readFileSync("tools/android-probe/index.js", "utf8").replace(
+			"RUN_ID",
+			runId,
+		),
+	);
+}
 console.log(root);

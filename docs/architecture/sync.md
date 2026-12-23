@@ -1,3 +1,12 @@
+## 02D implementation decisions (planned before code · 2026-12-23T15:24:10Z)
+
+- Local cursor keys are bound to account and device (`cursor/{owner}/{device}`); stored values must match the decimal cursor schema or fail closed. The server feed remains per-owner with gaps, and each device stores its own last committed cursor.
+- New outbox entries persist the base server revision and workspace owner/device inside the same local transaction as the head/document change. Existing jobs without those fields remain readable and fall back to the prior head-revision behavior.
+- Every transport response is revalidated against the current session, workspace owner and consent before any local state or cursor is changed. Pause, cancellation and lock errors abort without creating conflict artifacts or consuming attempts.
+- Conflict resolution clears in-flight, deferred, dirty and pending state for that resource; only an active local version can fork into a new object. Applying an active remote snapshot clears stale remote-deletion markers.
+- Pull treats local dirty state like pending work; an invalid, non-increasing or mismatched page throws before the cursor is persisted so the whole local transaction rolls back.
+- Backoff uses 1–60 second jittered exponential delays with five attempts before pausing; explicit `retry()` resets attempts.
+
 # Sync v1
 
 1. Atomically persist local state and operation UUID with base revision. Bind queue and cursor to local workspace, user and device. Guests can remain offline indefinitely. On linking, explicitly choose metadata to sync. Never send paths or source bytes.
@@ -5,3 +14,5 @@
 3. Pull with active device ID and last locally committed decimal cursor, initially 0. Apply ordered full metadata snapshots and deletion tombstones and checkpoint next in one local transaction. Ignore already applied versions. Repeat until empty. Cursors are per owner's feed, with gaps. PostgreSQL identity alone could expose commits out of order. An owner transaction lock precedes allocation and remains held until commit. Other owners advance independently. No device clocks or client-assigned cursor values are authoritative. Viewer grants are online read-only, outside this feed.
 4. For 409 keep the pending branch, pull head and let the user fork, discard or explicitly rebase under a new operation ID. Do not apply remote changes over dirty work. Stop on validation errors. Refresh once on 401. Retry network failures, 429 and temporary 5xx with jittered exponential waits from 1 to 60 seconds, five attempts before pausing. Rescan on reconnect.
 5. Only a separate upload action requests a signed path. Stream files directly to Storage. Check completion before marking uploaded. Future large transfers should persist TUS offsets and verify digest before promotion. Current limit 50 MiB. No change or receipt pruning yet. Before pruning, track per-device acknowledgements, define inactive-device expiry and support snapshot bootstrap below retention floor.
+
+Each run captures a persistent consent generation. Worker transactions require the same generation throughout. Existing workspaces default to generation zero. On first access a valid workspace-scoped legacy device cursor seeds the account/device cursor. Server pushes serialize per owner before receipt lookup. New receipts use key-sorted JSON fingerprints and replay accepts the original v1 fingerprint as well. [Local verification](../verification/02d.md).

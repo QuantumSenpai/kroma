@@ -1,9 +1,17 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
 import { build } from "vite";
 import { png } from "../tests/fixture.ts";
+
+const exportDir = process.env.KROMA_EXPORT_ARCHIVE_DIR;
+const importPath = process.env.KROMA_IMPORT_ARCHIVE_PATH;
+const importPrefix = process.env.KROMA_IMPORT_ARCHIVE_PREFIX ?? "android";
+const peerArchive = importPath
+	? [...new Uint8Array(await readFile(importPath))]
+	: undefined;
+
 const result = await build({
 	configFile: false,
 	logLevel: "error",
@@ -75,6 +83,50 @@ try {
 					initial ? "upgrade and write" : "reload and recover",
 					"passed",
 				);
+				await page.evaluate(async ({initial,opfs})=>{
+ await Reflect.get(globalThis,"KromaTests").verifySync(initial,opfs)
+ },{initial,opfs});
+ console.log(browser.version(),opfs?"OPFS":"Blob",initial?"02D paused request preserved":"02D restarted and acknowledged");
+				if (initial) {
+					await page.evaluate(
+						async (args) => {
+							await Reflect.get(globalThis, "KromaTests").seed02c(args);
+						},
+						{ opfs },
+					);
+					console.log(
+						browser.version(),
+						opfs ? "OPFS" : "Blob",
+						"02C seed history, duplicate, journal, corrupt states and exchange fixture passed",
+					);
+				} else {
+					const out = await page.evaluate(
+						async (args) =>
+							(await Reflect.get(globalThis, "KromaTests").verify02c(args)) as {
+								exported: number[];
+								exportedDigest: string;
+							},
+						{
+							opfs,
+							...(peerArchive
+								? { peerArchive, expectedPeerPrefix: importPrefix }
+								: {}),
+						},
+					);
+					if (exportDir) {
+						await writeFile(
+							join(exportDir, opfs ? "web-opfs.kroma" : "web-blob.kroma"),
+							new Uint8Array(out.exported),
+						);
+					}
+					console.log(
+						browser.version(),
+						opfs ? "OPFS" : "Blob",
+						"02C restart recovery, history, archive safety" +
+							(peerArchive ? ` and ${importPrefix}->web exchange` : "") +
+							` passed (export sha256=${out.exportedDigest.slice(0, 16)}...)`,
+					);
+				}
 			}
 			if (!initial) {
 				await page.evaluate(

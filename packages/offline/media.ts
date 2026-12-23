@@ -183,7 +183,7 @@ export async function accounting(s:Session){
  if(!refs.has(asset.id))totals.orphans.push(asset.id)
  }else if(k.startsWith('stage/'))totals.temporary+=JSON.parse(v).size
  else if(k.startsWith('cache/')){const entry=JSON.parse(v) as Cache;if(isCache(entry))totals[entry.type]+=entry.size}
- else if(/^(history|revision|commands|snapshot)\//.test(k))totals.history+=bytes(v)
+ else if(/^(history|revision|revhash|commands|snapshot)\//.test(k))totals.history+=bytes(v)
  else totals.projects+=bytes(v)
  }
  for(const row of await tx.scan('backup/'))totals.history+=bytes(row.v)
