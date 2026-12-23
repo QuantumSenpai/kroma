@@ -1,0 +1,17 @@
+packages:
+  - apps/*
+  - packages/*
+allowBuilds:
+  esbuild: false
+  '@biomejs/biome': false
+minimumReleaseAgeExclude:
+  - '@supabase/auth-js@2.121.0'
+  - '@supabase/functions-js@2.121.0'
+  - '@supabase/postgrest-js@2.121.0'
+  - '@supabase/realtime-js@2.121.0'
+  - '@supabase/storage-js@2.121.0'
+  - '@supabase/supabase-js@2.121.0'
+  - hono@5.0.4
+
+# Platform hosts supply Expo/React peers when the native app is assembled.
+autoInstallPeers: false

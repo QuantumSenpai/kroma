@@ -1,0 +1,16 @@
+**
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!apps/
+!apps/**/
+!apps/**/*.ts
+!apps/**/package.json
+!packages/
+!packages/**/
+!packages/**/*.ts
+!packages/**/package.json
+apps/mobile/probe.ts
+**/node_modules
+**/.turbo
+**/.env*

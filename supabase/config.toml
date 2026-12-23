@@ -1,0 +1,23 @@
+project_id = "kroma"
+[api]
+schemas = ["public"]
+max_rows = 100
+[db]
+major_version = 17
+[db.seed]
+enabled = true
+sql_paths = ["./seed.sql"]
+[auth]
+site_url = "http://127.0.0.1:3000"
+minimum_password_length = 10
+[auth.email]
+enable_confirmations = true
+max_frequency = "1s"
+[auth.rate_limit]
+email_sent = 100
+[auth.external.google]
+enabled = false
+client_id = "env(GOOGLE_CLIENT_ID)"
+secret = "env(GOOGLE_CLIENT_SECRET)"
+[analytics]
+enabled = false

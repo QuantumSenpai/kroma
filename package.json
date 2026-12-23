@@ -1,0 +1,47 @@
+{
+  "name": "kroma",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.10.0",
+  "engines": {
+    "node": "26.x"
+  },
+  "scripts": {
+    "dev": "node --env-file=.env --watch apps/api/server.ts",
+    "build": "turbo run build && tsc && pnpm openapi",
+    "openapi": "node apps/api/openapi.ts",
+    "lint": "biome lint apps packages scripts tests",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run tests/unit.test.ts",
+    "test:integration": "node --env-file=.env node_modules/vitest/vitest.mjs run tests/local.test.ts tests/connect.test.ts --no-file-parallelism",
+    "db:start": "node scripts/start.ts",
+    "db:reset": "supabase db reset",
+    "db:types": "supabase gen types typescript --schema public > packages/database/generated.tmp && mv packages/database/generated.tmp packages/database/generated.ts",
+    "db:env": "node scripts/local.ts",
+    "bench": "node --env-file=.env tests/bench.ts",
+    "test:offline": "vitest run tests/offline.test.ts tests/storage.test.ts",
+    "test:recovery": "vitest run tests/recovery.test.ts",
+    "test:sync": "vitest run tests/sync.test.ts",
+    "test:browser": "node scripts/browser.ts",
+    "probe:android": "node scripts/android-probe.ts",
+    "docs:check": "node scripts/check-docs.ts",
+    "benchmark": "node tests/offline-bench.ts"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.11",
+    "@types/node": "26.6.12",
+    "supabase": "3.7.0",
+    "turbo": "2.11.17",
+    "typescript": "7.1.2",
+    "vitest": "5.1.2",
+    "playwright-core": "1.66.1",
+    "vite": "8.4.4"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "2.121.0",
+    "postgres": "4.3.0",
+    "zod": "4.6.7",
+    "@noble/hashes": "2.5.1",
+    "dexie": "4.4.7"
+  }
+}

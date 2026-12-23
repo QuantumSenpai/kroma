@@ -1,0 +1,5 @@
+{
+	"name": "@kroma/config",
+	"private": true,
+	"type": "module"
+}

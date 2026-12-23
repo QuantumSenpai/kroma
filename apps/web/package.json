@@ -1,0 +1,5 @@
+{
+	"name": "@kroma/web",
+	"private": true,
+	"type": "module"
+}

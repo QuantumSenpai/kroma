@@ -1,0 +1,21 @@
+name: Foundation
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  local:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 26
+      - run: npm install -g pnpm@12.10.0
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint && pnpm typecheck && pnpm test && pnpm build
+      - run: pnpm docs:check && pnpm test:offline && pnpm test:recovery && pnpm test:sync
+      - run: pnpm db:start
+      - run: pnpm db:env && pnpm db:types
+      - run: git diff --exit-code -- packages/database/generated.ts docs/api/openapi.json
+      - run: pnpm test:integration

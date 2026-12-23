@@ -1,0 +1,5 @@
+{
+	"name": "@kroma/test-utils",
+	"private": true,
+	"type": "module"
+}

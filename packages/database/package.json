@@ -1,0 +1,5 @@
+{
+	"name": "@kroma/database",
+	"private": true,
+	"type": "module"
+}

@@ -1,0 +1,1 @@
+-- Auth creates profiles on signup. No shared test accounts.
