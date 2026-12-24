@@ -8,8 +8,9 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
+const is06=process.argv.includes("--06");
 const is05=process.argv.includes("--05");
-const is04=is05||process.argv.includes("--04");
+const is04=is06||is05||process.argv.includes("--04");
 const is03 = process.argv.includes("--03");
 const is02d = process.argv.includes("--02d");
 const is02c = process.argv.includes("--02c");
@@ -39,6 +40,7 @@ if (is02c||is04) {
 	);
 }
 if(is02d) files.push("tests/sync-probe.ts","packages/offline/sync.ts");
+if(is06)files.push("tests/export-probe.ts","apps/mobile/export.ts","apps/mobile/stage.ts","packages/offline/export.ts","packages/offline/encode-png.ts");
 if(is05)files.push("tests/styles-probe.ts",...["auto","preset","template"].map(name=>"packages/offline/styles/"+name+".ts"));
 if(is04)files.push("tests/graphics-probe.ts","packages/offline/photo/project.ts",...["text","render","layout","fonts/atlas"].map(name=>"packages/offline/graphics/"+name+".ts"));
 if(is03||is04) files.push("tests/photo-probe.ts",...["decode","geometry","colour","lut","render"].map(name=>"packages/offline/photo/"+name+".ts"));
@@ -49,7 +51,30 @@ for (const file of files) {
 }
 
 const runId = crypto.randomUUID();
-if(is04){
+if(is06){
+ const {exportFixture,portraitFixture}=await import("../tests/export-fixture.ts")
+ writeFileSync(join(root,"index.js"),`import {registerRootComponent} from "expo";
+import {mobile} from "./apps/mobile/storage.ts";
+import {compressAndroid,saveGallery} from "./apps/mobile/export.ts";
+import {exportProbe} from "./tests/export-probe.ts";
+registerRootComponent(()=>null);
+async function run(){
+ const spaces=await mobile(()=>null,"kroma-probe-06-${runId}.db");
+ try{
+ const bytes=${JSON.stringify(exportFixture)};
+ for(const format of ["png","jpeg","webp"]){
+ const start=Date.now();
+ const size=await exportProbe(spaces,bytes,format,compressAndroid,saveGallery);
+ console.info("KROMA_06 PASS "+JSON.stringify({format,size,ms:Date.now()-start}));
+ }
+ const start=Date.now();
+ const size=await exportProbe(spaces,${JSON.stringify([...portraitFixture()])},"png",compressAndroid,saveGallery);
+ console.info("KROMA_06 PASS "+JSON.stringify({format:"portrait",size,ms:Date.now()-start}));
+ }finally{await spaces.close()}
+}
+run().catch(e=>console.error("KROMA_06 FAIL",e.name,e.message));
+`);
+}else if(is04){
  const phase=is05?"05":"04"
  const probe=is05?"styles":"graphics"
  const {bytes,ref}=is05?await (await import("../tests/styles-fixture.ts")).styleReference():await (await import("../tests/graphics-reference.ts")).graphicsReference()

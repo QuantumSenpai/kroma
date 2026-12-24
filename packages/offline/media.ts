@@ -14,7 +14,7 @@ export type Asset={id:string,file:string,count:number,info:Descriptor}
 type Stage={file:string,count:number,size:number}
 const equal=(x:Uint8Array,start:number,s:string)=>Array.from(s).every((c,i)=>x[start+i]===c.charCodeAt(0))
 const u32=(x:Uint8Array,i:number)=>new DataView(x.buffer,x.byteOffset,x.length).getUint32(i)
-function inspect(x:Uint8Array,tail:Uint8Array,size:number){
+export function inspect(x:Uint8Array,tail:Uint8Array,size:number){
  check(size>=24,'truncated')
  if(x[0]===137&&equal(x,1,'PNG\r\n\x1a\n')&&equal(x,12,'IHDR')){
  check(size>=57&&u32(x,8)===13&&equal(tail,tail.length-8,'IEND\xaeB\x60\x82'),'bad png')
@@ -29,10 +29,16 @@ function inspect(x:Uint8Array,tail:Uint8Array,size:number){
  i+=len+2
  }
  }
- if(equal(x,0,'RIFF')&&equal(x,8,'WEBPVP8X')&&x.length>=30){
+ if(equal(x,0,'RIFF')&&equal(x,8,'WEBP')&&x.length>=30){
  const view=new DataView(x.buffer,x.byteOffset,x.length)
  check(view.getUint32(4,true)+8===size,'bad webp')
- return {mime:'image/webp',width:(view.getUint32(24,true)&0xffffff)+1,height:(view.getUint32(26,true)&0xffffff)+1}
+ if(equal(x,12,'VP8 ')&&equal(x,23,'\x9d\x01\x2a'))return {mime:'image/webp',width:view.getUint16(26,true)&16383,height:view.getUint16(28,true)&16383}
+ if(equal(x,12,'VP8L')&&x[20]===47){
+ const bits=view.getUint32(21,true)
+ return {mime:'image/webp',width:1+(bits&16383),height:1+((bits>>>14)&16383)}
+ }
+ check(equal(x,12,'VP8X'),'bad webp')
+ return {mime:'image/webp',width:(view.getUint32(24,true)&0xffffff)+1,height:1+view.getUint16(27,true)+x[29]!*65536}
  }
  throw new Error('unsupported or damaged media')
 }

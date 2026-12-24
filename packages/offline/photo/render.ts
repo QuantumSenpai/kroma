@@ -8,7 +8,7 @@ import {type RGB,linear,encoded,clip,luminance,smooth,balance,chroma,illuminate,
 const lut=Float64Array.from({length:256},(_,i)=>linear(i/255))
 const bound=(x:number,max:number)=>Math.min(max,Math.max(0,x))
 type Mapping=ReturnType<typeof mapGeometry>
-function sample(src:Raster,map:Mapping,x:number,y:number){
+export function sample(src:Raster,map:Pick<Mapping,'samplesX'|'samplesY'|'sourcePoint'>,x:number,y:number){
  const rgb:RGB=[0,0,0]
  if(map.samplesX===1&&map.samplesY===1){
  const p=map.sourcePoint(x+.5,y+.5)

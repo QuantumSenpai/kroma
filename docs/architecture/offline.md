@@ -39,3 +39,7 @@ An optional scene links the existing layer pool by ID. Validate placement covera
 Keep local presets and templates in the existing library and selected .kroma manifest arrays. Templates contain placeholders, bound project layers own the references. Save resolved scenes and photo recipes through existing history. No DB or archive version change.
 
 Standalone JSON packs hold no user slot values, asset UUIDs or original bytes. To preserve reusable settings in a .kroma file, explicitly save each via library and pass the preset and template IDs in pack options. Only resolved project layers reference managed media. Import assigns fresh library IDs. The current head and its history do not depend on the continued presence of the source template. See the [restart and reapplication test](../../tests/styles-probe.ts).
+
+### 06 image files
+
+[Export](../../packages/offline/export.ts) reads a validated snapshot and existing hash-checked media streams. Rendering and encoding do not touch project state, the outbox or original files. Output bytes are separate from backup archives. Browser downloads and Android Gallery are explicit destinations outside workspace ownership. The shared media inspector now reads VP8X height at offset 27 and recognizes simple VP8 and VP8L headers. Previously stored descriptors are unchanged. Structural recognition does not enable decoding WebP originals.

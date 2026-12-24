@@ -96,3 +96,15 @@ The stable list pairs Balance with Dispatch and Quiet with Horizon. Target 18% l
 ### Measured scope
 
 The [Phase 05 report](../verification/05.md) covers a 12 MP input ceiling inherited from 03 and a 4 MP scene ceiling inherited from 04. Auto targets have a minimum of 240 px per side. Very small layouts or unusually long slots can still fail fitting. All analysis and font fitting are synchronous CPU work. No interactive latency, export or physical-device guarantee.
+
+## Phase 06 design · 2026-12-24
+
+Use the existing v1 export settings without changing storage. Work from a validated snapshot and verified originals. Render a single photo layer or one explicitly selected scene page at native resolution before resizing. Support exact dimensions and centered cover crops for 1:1, 4:5, 9:16 and 16:9. No stretching. Retain the Phase 03 PNG source, sRGB SDR and pixel budgets and Phase 04 composition limits. Reject ambiguous projects, unsupported profiles, HDR, TIFF and HEIF.
+
+Use the existing pako codec for straight RGBA8 PNG with an explicit sRGB chunk. Use platform encoders for high-quality JPEG over white and WebP where available. Verify returned formats and reject silent PNG fallback. Require byte-exact decoded PNG channels, exact alpha on the WebP fixture and RGB mean absolute error at most 4 codes on opaque smooth ramps for lossy output. Do not advertise lossless WebP unless verified. Check dimensions, decodability and source integrity independently on Chrome and Android. See [06 checks](../verification/06.md).
+
+### Verified output policy
+
+[exportImage](../../packages/offline/export.ts) consumes v1 ExportSettings. For native output use the oriented, edited surface dimensions or page canvas dimensions. A different size scales uniformly and crops equally about the centre, with supersampling in premultiplied linear RGB. socialSizes defines 1080×1080, 1080×1350, 1080×1920 and 1920×1080. Native-scale export retains the full render. A multi-page project requires one page ID per call.
+
+[PNG](../../packages/offline/encode-png.ts) uses 32-row deflate batches. The preserve option keeps valid equal-axis physical density in pixels per metre for a single photo. Only the strip policy is available for scenes, JPEG and WebP. All modes discard GPS and free text. JPEG composites over white in encoded sRGB. WebP uses the lossy host codec with alpha. Both use quality 0.95. No ICC conversion. The shared package supplies PNG without native dependencies. Compressed output needs an explicit platform adapter. Reject unexpected formats and dimensions. See [measured results](../verification/06.md).

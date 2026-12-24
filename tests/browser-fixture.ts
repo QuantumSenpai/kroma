@@ -8,6 +8,8 @@ import { Projects } from "../packages/offline/projects.ts";
 import { available, importMedia } from "../packages/offline/media.ts";
 import { check } from "../packages/offline/storage.ts";
 import { Autosave } from "../packages/offline/autosave.ts";
+import {compressWeb,downloadImage} from "../apps/web/export.ts"
+import {exportProbe} from "./export-probe.ts"
 export async function verify({
 	opfs,
 	initial,
@@ -259,5 +261,13 @@ export async function verifyStyles(initial:boolean,opfs:boolean,bytes:number[],r
  check(store.opfs===opfs,"styles storage")
  const spaces=new Workspaces(store.database,store.files)
  try{return await stylesProbe(spaces,initial,bytes,ref)}
+ finally{await spaces.close()}
+}
+
+export async function verifyExport(opfs:boolean,bytes:number[],format:"png"|"jpeg"|"webp"){
+ const store=await web("export-"+opfs,opfs)
+ check(store.opfs===opfs,"export storage")
+ const spaces=new Workspaces(store.database,store.files)
+ try{return await exportProbe(spaces,bytes,format,compressWeb,downloadImage)}
  finally{await spaces.close()}
 }

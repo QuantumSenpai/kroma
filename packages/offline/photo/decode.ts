@@ -2,7 +2,7 @@ import {ZStream,zlibInflateInit,zlibInflate,zlibInflateEnd,Z_NO_FLUSH,Z_OK,Z_STR
 import {PngCheck} from '../png.ts'
 import {active,check} from '../storage.ts'
 
-export type Raster={width:number,height:number,data:Uint8Array,orientation:number,space:'srgb'}
+export type Raster={width:number,height:number,data:Uint8Array,orientation:number,space:'srgb',pixelsPerMetre?:number}
 export const maxBytes=48*1024*1024
 export function dimensions(w:number,h:number){
  check(Number.isInteger(w)&&Number.isInteger(h)&&w>0&&h>0&&w<=8192&&h<=8192&&w*h<=12_000_000,'pixel budget')
@@ -19,6 +19,11 @@ function orientation(data:Uint8Array){
  let result=1,found=false
  for(let i=0;i<count;i++){
  const p=ifd+2+i*12
+ // Ignore the GPS IFD pointer without reading or copying its contents.
+ if(v.getUint16(p,little)===0x8825){
+ check(v.getUint16(p+2,little)===4&&v.getUint32(p+4,little)===1,'invalid GPS entry')
+ continue
+ }
  check(v.getUint16(p,little)===274,'unsupported EXIF metadata')
  check(!found&&v.getUint16(p+2,little)===3&&v.getUint32(p+4,little)===1,'invalid orientation')
  result=v.getUint16(p+8,little);found=true
@@ -45,6 +50,7 @@ export function decodePhoto(input:Uint8Array,signal?:AbortSignal):Raster{
  const stride=width*channels+1
  const stream=new ZStream()
  check(zlibInflateInit(stream)===Z_OK,'inflate unavailable')
+ let pixelsPerMetre:number|undefined
  let exif=1,done=false,seenData=false,seenExif=false,seenSpace=false
  try{
  stream.output=new Uint8Array(stride*height+1);stream.avail_out=stream.output.length
@@ -64,10 +70,16 @@ export function decodePhoto(input:Uint8Array,signal?:AbortSignal):Raster{
  }else if(tag==='eXIf'){
  check(!seenExif&&!seenData,'invalid EXIF placement')
  exif=orientation(data);seenExif=true
+ }else if(tag==='pHYs'&&!seenData){
+ if(length===9&&data[8]===1){
+ const density=new DataView(data.buffer,data.byteOffset,length)
+ const x=density.getUint32(0)
+ if(x>0&&x<=1_000_000&&x===density.getUint32(4))pixelsPerMetre=x
+ }
  }else if(tag==='sRGB'){
  check(!seenSpace&&!seenData&&length===1&&data[0]!<=3,'invalid sRGB')
  seenSpace=true
- }else check(['IHDR','IEND','pHYs','tIME','tEXt'].includes(tag)&&(!seenData||tag==='IEND'),'unsupported PNG chunk '+tag)
+ }else check(['IHDR','IEND','tIME','tEXt'].includes(tag)&&(!seenData||tag==='IEND'),'unsupported PNG chunk '+tag)
  }
  check(done&&stream.total_out===height*stride,'incorrect decoded size')
  const pixels=new Uint8Array(width*height*4),raw=stream.output
@@ -86,6 +98,6 @@ export function decodePhoto(input:Uint8Array,signal?:AbortSignal):Raster{
  pixels[o]=raw[i]!;pixels[o+1]=raw[i+1]!;pixels[o+2]=raw[i+2]!;pixels[o+3]=255
  }
  }
- return {width,height,orientation:exif,data:pixels,space:'srgb'}
+ return {width,height,orientation:exif,data:pixels,space:'srgb',...(pixelsPerMetre?{pixelsPerMetre}:{})}
  }finally{zlibInflateEnd(stream)}
 }

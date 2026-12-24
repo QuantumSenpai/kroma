@@ -41,6 +41,8 @@ export async function renderLayer(session:Session,doc:Project,layerId:string,opt
  }
  return recipe
  })
- const result=await renderPhoto(decodePhoto(bytes,options.signal),content.photo??{version:1},options,previous)
+ const source=decodePhoto(bytes,options.signal)
+ const result=await renderPhoto(source,content.photo??{version:1},options,previous)
+ if(source.pixelsPerMetre)result.pixelsPerMetre=source.pixelsPerMetre
  session.valid();return result
 }

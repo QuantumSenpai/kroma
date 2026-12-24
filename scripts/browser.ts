@@ -1,3 +1,4 @@
+import {exportFixture,verifyFile} from "../tests/export-fixture.ts"
 import {styleReference} from "../tests/styles-fixture.ts";
 import {graphicsReference} from "../tests/graphics-reference.ts";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -123,6 +124,14 @@ try {
  for(let i=0;i<4;i++)console.log(browser.version(),"photo CPU",await page.evaluate(async({bytes,pixels})=>Reflect.get(globalThis,"KromaTests").photoProbe(bytes,pixels),{bytes,pixels:reference.pixels}));
  }
 			for (const opfs of [true, false]) {
+ if(initial)for(const format of ["png","jpeg","webp"]){
+ const [download,size]=await Promise.all([page.waitForEvent("download"),page.evaluate(({opfs,bytes,format})=>Reflect.get(globalThis,"KromaTests").verifyExport(opfs,bytes,format),{opfs,bytes:exportFixture,format})])
+ const extension=format==="jpeg"?"jpg":format
+ check(download.suggestedFilename()==="kroma."+extension,"bad download name")
+ const result=verifyFile(await download.path(),extension)
+ check(result.bytes===size,"incomplete download")
+ console.log(browser.version(),opfs?"OPFS":"Blob","download",extension,result)
+ }
  const result=await page.evaluate(async({initial,opfs,bytes,ref})=>Reflect.get(globalThis,"KromaTests").verifyGraphics(initial,opfs,bytes,ref),{initial,opfs,...graphics})
  check(externalRequests.length===0,"unexpected network")
  console.log(browser.version(),opfs?"OPFS":"Blob","graphics",result)

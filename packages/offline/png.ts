@@ -38,3 +38,9 @@ export class PngCheck{
  }
  finish(){check(this.end,'truncated PNG')}
 }
+
+export function pngCrc(bytes:Uint8Array){
+ let crc=-1
+ for(const b of bytes)crc=(crc>>>8)^table[(crc^b)&255]!
+ return (crc^-1)>>>0
+}

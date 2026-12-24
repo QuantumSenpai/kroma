@@ -23,3 +23,7 @@ Geist Pixel, Geist Sans, IBM Plex Mono and Instrument Serif. Verify distribution
 05 verified in [shared platform probes](../verification/05.md) — use shared headless analysis, ephemeral proposals and explicit caller-driven saves. No editor screens or production export.
 
 Use suggest on a caller-chosen input. A host may edit the returned JSON, rebind slots or override the preview recipe. Compare the baseline and preview at the same dimensions and crop. Dropping the returned value rejects a proposal. Recomputing with zero strength resets the grade. Use existing project history for undo and redo after an explicit save. The headless API provides no studio screens.
+
+### Phase 06 headless delivery
+
+Call exportImage with the current session, snapshot, settings and optional pageId, signal and host compressor. Use [compressWeb and downloadImage](../../apps/web/export.ts) for browser download or [compressAndroid and saveGallery](../../apps/mobile/export.ts) to create a new MediaStore asset. Publish the result only on explicit user action in that same session. The browser starts a download and cannot guarantee the OS write. Android returns the new asset ID. The [readback checks](../verification/06.md) cover a disposable emulator and Chrome. UI, physical-device and release-build qualification remain in later phases.

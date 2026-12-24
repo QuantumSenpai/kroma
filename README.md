@@ -1,6 +1,6 @@
 # Kroma
 
-Offline-first personal photo editor and static graphics studio. Current code includes a local Hono/Supabase backend and verified headless guest storage on Android emulator and Chrome, history, archives, optional metadata sync and headless CPU photo and [graphics rendering](docs/verification/04.md), plus [offline styles and measured suggestions](docs/verification/05.md). No editor UI or AI services. See the [documentation index](docs/index.md), [handoff](docs/handoff.md) and [phase gates](docs/roadmap.md). Follow [AGENTS](AGENTS.md) before work.
+Offline-first personal photo editor and static graphics studio. Current code includes a local Hono/Supabase backend and verified headless guest storage on Android emulator and Chrome, history, archives, optional metadata sync and headless CPU photo and [graphics rendering](docs/verification/04.md), plus [offline styles and measured suggestions](docs/verification/05.md) and [image export](docs/verification/06.md). No editor UI or AI services. See the [documentation index](docs/index.md), [handoff](docs/handoff.md) and [phase gates](docs/roadmap.md). Follow [AGENTS](AGENTS.md) before work.
 
 ## First run on Apple Silicon
 
@@ -21,6 +21,7 @@ pnpm test:sync
 pnpm test:photo
 pnpm test:graphics
 pnpm test:styles
+pnpm test:export
 pnpm test:integration
 pnpm docs:check
 pnpm build
@@ -36,6 +37,6 @@ The server requires SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY, 
 
 ## Additional checks
 
-Run `pnpm test:browser` with installed Chrome. `pnpm benchmark` measures synthetic SQLite and static image workflows. `pnpm bench` uses a local test account. `pnpm openapi` and `pnpm db:types` regenerate contracts from the route registry and the running local schema respectively. Review generated diffs. See [API](docs/api/README.md), [offline boundaries](docs/architecture/offline.md) and [current evidence](docs/verification/02b.md).
+Run `pnpm test:browser` with Chrome and FFmpeg (both `ffmpeg` and `ffprobe` on PATH) to decode actual downloads. Run `node scripts/export-evidence.ts` to check 12 MP PNG and the four social sizes. The Android export probe uses `pnpm probe:android --06` and the [disposable Gallery procedure](docs/verification/06.md#android-gallery). `pnpm benchmark` measures synthetic SQLite and static image workflows. `pnpm bench` uses a local test account. `pnpm openapi` and `pnpm db:types` regenerate contracts from the route registry and the running local schema respectively. Review generated diffs. See [API](docs/api/README.md), [offline boundaries](docs/architecture/offline.md) and [current evidence](docs/verification/02b.md).
 
 For the headless Android fixture, `pnpm probe:android` prints the path of a new isolated host without installing anything. Follow the [Android reproduction procedure](docs/verification/02b.md#android-reproduction) in a disposable emulator. No studio screens or cloud credentials are required. `pnpm test:offline` and `pnpm test:browser` work independently of the server.
