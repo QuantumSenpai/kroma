@@ -1,6 +1,7 @@
 import { PhotoRecipe } from "./photo.ts";
 import { z } from "zod";
-export const id = z.uuid().regex(/^[0-9a-f-]+$/);
+import {id, Scene, validScene} from "./scene.ts";
+export {id};
 const version = { schemaVersion: z.literal(1) };
 const object = z.strictObject;
 const unit = z.number().min(0).max(1);
@@ -87,8 +88,14 @@ export const ProjectDocument = object({
 	favourite: z.boolean().optional(),
 	description: z.string().max(2000).optional(),
 	layers: z.array(Layer).max(128),
-});
+ scene:Scene.optional(),
+}).refine(validScene,"invalid scene");
 export function readProject(value: unknown) {
 	// Dispatch future migrations here before validating the current shape.
 	return ProjectDocument.parse(value);
+}
+
+// A validated scene covers the flat pool exactly once, even in hidden groups.
+export function assetIds(doc: { layers: z.infer<typeof Layer>[] }) {
+ return [...new Set(doc.layers.flatMap(({content})=>content.kind==="media"?[content.assetId]:[]))]
 }

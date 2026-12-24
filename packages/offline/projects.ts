@@ -125,12 +125,13 @@ export class Projects{
  await save(tx,w,h,this.s.uuid)
  return h
  }
- update(uuid:string,expected:number,patch:Partial<Project>,deleted?:boolean){
+ update(uuid:string,expected:number,patch:Partial<Project>,deleted?:boolean,gesture?:string){
+ const group=gesture===undefined?undefined:encode(["update",z.string().min(1).max(120).parse(gesture)])
  return this.s.run((tx,w)=>this.commit(tx,w,uuid,expected,h=>{
  check(!h.deleted||deleted===false,'deleted')
  h.document=ProjectDocument.parse({...h.document,...patch})
  if(deleted!==undefined)h.deleted=deleted
- }))
+ },group))
  }
  setPhoto(uuid:string,expected:number,layerId:string,recipe:PhotoRecipe|null,gesture?:string){
  const settings=recipe===null?null:PhotoRecipe.parse(recipe)

@@ -5,6 +5,7 @@ import { ProjectDocument, Template, Preset, id } from "../contracts/media.ts";
 import { check, active, read, encode } from "./storage.ts";
 import {
 	references,
+	supported,
 	save,
 	pad,
 	key,
@@ -47,7 +48,12 @@ const manifest = z.strictObject({
 		.max(1024),
 	presets: z.array(Preset).max(100),
 	templates: z.array(Template).max(100),
-});
+}).refine(({project, snapshots, assets}) => {
+ const described = new Set(assets.filter(a=>a.info).map(a=>a.id));
+ return [project, ...snapshots.map(s=>s.document)].every(doc =>
+  !doc.scene || references(doc).every(ref=>described.has(ref))
+ );
+}, "missing scene descriptor");
 type Limits = { bytes?: number; manifest?: number; signal?: AbortSignal };
 const ascii = new TextEncoder();
 
@@ -321,6 +327,7 @@ export async function unpack(
 				}
 			active(limits.signal);
 			for (const snapshot of m.snapshots) {
+				if (snapshot.document.scene) check(await supported(tx, "projects", snapshot.document), "unsupported_document");
 				const revNum = state.revision;
 				await tx.put(
 					"revision/" + state.id + "/" + pad(revNum),

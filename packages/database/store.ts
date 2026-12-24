@@ -1,6 +1,6 @@
 import postgres from "postgres";
 import { documents, type Resource } from "../contracts/api.ts";
-import { ProjectDocument, imageMime } from "../contracts/media.ts";
+import { assetIds, ProjectDocument, imageMime } from "../contracts/media.ts";
 import { Failure, found } from "../domain/errors.ts";
 import type { Tables } from "./generated.ts";
 export type Tx = postgres.TransactionSql;
@@ -129,13 +129,7 @@ export async function write(
 		await tx`delete from project_assets where project_id=${id}`;
 		if (!saved.deleted) {
 			const doc = ProjectDocument.parse(saved.document);
-			const ids = [
-				...new Set(
-					doc.layers.flatMap((l) =>
-						l.content.kind === "media" ? [l.content.assetId] : [],
-					),
-				),
-			];
+			const ids = assetIds(doc);
 			if (ids.length) {
 				const links =
 					await tx`insert into project_assets(owner_id,project_id,asset_id) select current_setting('request.jwt.claim.sub')::uuid,${id},id from media_assets where id in ${tx(ids)} and document->>'mime' in ${tx(imageMime.options)} and deleted_at is null`;

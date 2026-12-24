@@ -43,3 +43,9 @@ Treat raw storage adapters as host-only capabilities. Recheck identity around as
 Entry audit flagged the repository's pnpm 12.9.1 pin under [GHSA-jg5c-8mvg-5wph](https://github.com/advisories/GHSA-jg5c-8mvg-5wph). Moved the repository, Docker and CI pins to [12.10.0](https://github.com/pnpm/pnpm/releases/tag/v12.10.0), keeping the application graph fixed. The temporary Expo Go host also reported inherited [plist](https://github.com/advisories/GHSA-rwwr-mcmf-whxp) and [minimatch](https://github.com/advisories/GHSA-c859-jr93-m5j4) advisories. Pinned patched transitive versions in the isolated test host only. Both audits and the [locked probe](verification/02b.md) passed. Keep native build dependencies out of the application graph.
 
 Pause followed by immediate opt-in must invalidate outstanding work from the previous consent period.
+
+### 04 verified input boundary
+
+Bound flat graphs before traversal. Accept only a small anchored SVG grammar for filled geometry and never pass markup to a DOM, network or native SVG engine. Fonts ship as trusted local masks. No user font parsing. Include hidden and clipped placements in asset checks. Retain opaque UUID guards on discard. Page deletion must never delete an original. No changes to consent or storage schemas.
+
+Unknown scene shapes remain read-only in heads, journals and recovery candidates. A scene archive must supply a descriptor including digest for each referenced original even when omitting bytes. Consent to sync includes editable text and inert SVG geometry. Never put secrets in either. [04 evidence](verification/04.md).

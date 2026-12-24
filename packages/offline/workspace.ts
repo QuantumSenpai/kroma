@@ -2,6 +2,7 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import type { z } from "zod";
 import {
+	assetIds,
 	id,
 	imageMime,
 	type ProjectDocument,
@@ -68,22 +69,18 @@ export const pad = (n: number) => String(n).padStart(16, "0");
 export const key = (kind: Kind, uuid: string) => kind + "/" + id.parse(uuid);
 export const queueKey = (job: Job) => "queue/" + pad(job.seq);
 export function references(doc: Doc): string[] {
-	if (!("layers" in doc)) return [];
-	return [
-		...new Set(
-			doc.layers.flatMap((l) =>
-				l.content.kind === "media" ? [l.content.assetId] : [],
-			),
-		),
-	];
+	return "layers" in doc ? assetIds(doc) : [];
 }
 export async function supported(tx: Tx, kind: Kind, doc: Doc) {
-	if (!documents[kind].safeParse(doc).success) return false;
+	return documents[kind].safeParse(doc).success && supportedAssets(tx, doc);
+}
+export async function supportedAssets(tx: Tx, doc: Doc) {
 	for (const ref of references(doc)) {
 		const asset = await read<{ info: { mime: string } }>(tx, "asset/" + ref);
 		if (asset && !imageMime.safeParse(asset.info.mime).success) return false;
 		if (await tx.get("unsupported/media_assets/" + ref)) return false;
 		const known = await read<{ mime: string } | true>(tx, "known/" + ref);
+		if ("scene" in doc && doc.scene && !asset && !known && !(await read(tx, "missing/" + ref))) return false;
 		if (known && known !== true && !imageMime.safeParse(known.mime).success)
 			return false;
 	}

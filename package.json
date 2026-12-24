@@ -21,6 +21,7 @@
     "bench": "node --env-file=.env tests/bench.ts",
     "test:offline": "vitest run tests/offline.test.ts tests/storage.test.ts",
     "test:recovery": "vitest run tests/recovery.test.ts tests/history-recovery.test.ts",
+    "test:graphics": "vitest run tests/graphics.test.ts",
     "test:photo": "vitest run tests/photo.test.ts",
     "bench:photo": "node tests/photo-bench.ts",
     "test:sync": "vitest run tests/sync.test.ts",

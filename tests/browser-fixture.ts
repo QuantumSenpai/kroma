@@ -1,3 +1,4 @@
+import {graphicsProbe,type Reference} from "./graphics-probe.ts"
 import { Dexie } from "dexie";
 import { schema, web } from "../apps/web/storage.ts";
 import { probeOwner, verifySyncRestart } from "./sync-probe.ts";
@@ -243,3 +244,11 @@ export async function verifySync(initial: boolean, opfs: boolean) {
 }
 
 export {photoProbe} from "./photo-probe.ts";
+
+export async function verifyGraphics(initial:boolean,opfs:boolean,bytes:number[],ref:Reference){
+ const store=await web("graphics-"+opfs,opfs)
+ check(store.opfs===opfs,"graphics storage")
+ const spaces=new Workspaces(store.database,store.files)
+ try{return await graphicsProbe(spaces,initial,bytes,ref)}
+ finally{await spaces.close()}
+}

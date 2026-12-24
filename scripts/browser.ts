@@ -1,3 +1,4 @@
+import {graphicsReference} from "../tests/graphics-reference.ts";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -36,6 +37,7 @@ const workerBuild=await build({
 });
 if(!Array.isArray(workerBuild)||!workerBuild[0])throw Error('worker build failed');
 const workerFiles=new Map(workerBuild[0].output.map(file=>[file.fileName,file.type==='asset'?Buffer.from(file.source):Buffer.from(file.code)]));
+const graphics=await graphicsReference();
 const profile = await mkdtemp(join(tmpdir(), "kroma-browser-"));
 try {
 	for (const initial of [true, false]) {
@@ -51,6 +53,7 @@ try {
 			const externalRequests: string[] = [];
 			const spawnedWorkers: string[] = [];
 			const closedWorkers: string[] = [];
+			const firstClose = Promise.withResolvers<void>();
 			page.on("request", (req) => {
 				if (!req.url().startsWith("https://kroma.test/")) {
 					externalRequests.push(req.url());
@@ -58,7 +61,10 @@ try {
 			});
 			page.on("worker", (w) => {
 				spawnedWorkers.push(w.url());
-				w.on("close", () => closedWorkers.push(w.url()));
+				w.on("close", () => {
+					closedWorkers.push(w.url());
+					firstClose.resolve();
+				});
 			});
 			await page.route("**/*",route=>{
  const script=workerFiles.get(new URL(route.request().url()).pathname.slice(1));
@@ -86,6 +92,9 @@ try {
  const workerErrs=worker.pixels.map((v,i)=>Math.abs(v-(reference.pixels?.[i]??0))).sort((a,b)=>a-b);
  const p95Err=workerErrs[Math.ceil(.95*workerErrs.length)-1]??0;
  check(externalRequests.length===0,`unexpected external request: ${externalRequests.join(',')}`);
+ // Playwright can deliver the close notification after evaluate resolves.
+ const deadline=setTimeout(()=>firstClose.reject(Error("worker did not terminate")),5000)
+ try{await firstClose.promise}finally{clearTimeout(deadline)}
  const afterFirst=countWorkers();
  check(afterFirst.spawned===1&&spawnedWorkers[0]?.startsWith('https://kroma.test/'),`expected 1 dedicated worker on kroma.test, got ${JSON.stringify(spawnedWorkers)}`);
  check(afterFirst.closed===1,`expected 1 terminated worker after render, got ${afterFirst.closed}`);
@@ -112,6 +121,9 @@ try {
  for(let i=0;i<4;i++)console.log(browser.version(),"photo CPU",await page.evaluate(async({bytes,pixels})=>Reflect.get(globalThis,"KromaTests").photoProbe(bytes,pixels),{bytes,pixels:reference.pixels}));
  }
 			for (const opfs of [true, false]) {
+ const result=await page.evaluate(async({initial,opfs,bytes,ref})=>Reflect.get(globalThis,"KromaTests").verifyGraphics(initial,opfs,bytes,ref),{initial,opfs,...graphics})
+ check(externalRequests.length===0,"unexpected network")
+ console.log(browser.version(),opfs?"OPFS":"Blob","graphics",result)
 				await page.evaluate(
 					async (args) => {
 						try {

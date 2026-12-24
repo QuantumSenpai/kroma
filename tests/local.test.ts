@@ -1,3 +1,4 @@
+import {artwork} from './graphics-probe.ts'
 import { changes, entity, Mutation } from "../packages/contracts/api.ts";
 import { pullPage } from "../packages/database/sync.ts";
 import postgres from "postgres";
@@ -513,3 +514,14 @@ it("rejects retired inputs and keeps historical rows and change payloads intact"
 	}
 	await call("GET", "projects/" + id, undefined, a.token, 404);
 });
+
+it('links hidden nested scene media and rejects missing originals on the server',async()=>{
+ const asset=uuid(),id=uuid(),document=artwork(asset,true)
+ for(const n of document.scene!.nodes)n.hidden=true
+ await call('POST','projects',{id,document},a.token,409)
+ await call('POST','assets',{id:asset,document:{...v,width:1,height:1,mime:'image/png',bytes:png().length}})
+ await call('POST','projects',{id,document})
+ await call('DELETE','assets/'+asset,{baseRevision:1},a.token,409)
+ await call('DELETE','projects/'+id,{baseRevision:1})
+ await call('DELETE','assets/'+asset,{baseRevision:1})
+})

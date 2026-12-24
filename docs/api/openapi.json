@@ -6,6 +6,346 @@
   },
   "components": {
     "schemas": {
+      "Scene": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "number",
+            "const": 1
+          },
+          "pages": {
+            "minItems": 1,
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "allOf": [
+                    {
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    {
+                      "pattern": "^[0-9a-f-]+$"
+                    }
+                  ]
+                },
+                "children": {
+                  "maxItems": 128,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "allOf": [
+                      {
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
+                      {
+                        "pattern": "^[0-9a-f-]+$"
+                      }
+                    ]
+                  }
+                },
+                "safe": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 2048
+                },
+                "guides": {
+                  "maxItems": 64,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "axis": {
+                        "type": "string",
+                        "enum": [
+                          "x",
+                          "y"
+                        ]
+                      },
+                      "at": {
+                        "type": "number",
+                        "minimum": -8192,
+                        "maximum": 8192
+                      }
+                    },
+                    "required": [
+                      "axis",
+                      "at"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "id",
+                "children"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "nodes": {
+            "maxItems": 128,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "allOf": [
+                    {
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    {
+                      "pattern": "^[0-9a-f-]+$"
+                    }
+                  ]
+                },
+                "x": {
+                  "type": "number",
+                  "minimum": -8192,
+                  "maximum": 8192
+                },
+                "y": {
+                  "type": "number",
+                  "minimum": -8192,
+                  "maximum": 8192
+                },
+                "width": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 4096
+                },
+                "height": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 4096
+                },
+                "scale": {
+                  "type": "number",
+                  "minimum": 0.05,
+                  "maximum": 8
+                },
+                "rotation": {
+                  "type": "number",
+                  "minimum": -360,
+                  "maximum": 360
+                },
+                "hidden": {
+                  "type": "boolean"
+                },
+                "opacity": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "mask": {
+                  "type": "string",
+                  "enum": [
+                    "ellipse",
+                    "triangle"
+                  ]
+                },
+                "blend": {
+                  "type": "string",
+                  "enum": [
+                    "normal",
+                    "multiply",
+                    "screen"
+                  ]
+                },
+                "paint": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "group"
+                        },
+                        "children": {
+                          "maxItems": 128,
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "allOf": [
+                              {
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              },
+                              {
+                                "pattern": "^[0-9a-f-]+$"
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "children"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "layer"
+                        },
+                        "type": {
+                          "type": "object",
+                          "properties": {
+                            "font": {
+                              "type": "string",
+                              "enum": [
+                                "display",
+                                "mono"
+                              ]
+                            },
+                            "size": {
+                              "type": "integer",
+                              "minimum": 4,
+                              "maximum": 256
+                            },
+                            "tracking": {
+                              "type": "number",
+                              "minimum": -1,
+                              "maximum": 64
+                            },
+                            "lineHeight": {
+                              "type": "number",
+                              "minimum": 0.8,
+                              "maximum": 3
+                            },
+                            "align": {
+                              "type": "string",
+                              "enum": [
+                                "left",
+                                "center",
+                                "right"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "font",
+                            "size"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "rect",
+                            "ellipse",
+                            "triangle"
+                          ]
+                        },
+                        "color": {
+                          "type": "string",
+                          "pattern": "^#[a-fA-F0-9]{6}$"
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "color"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "svg"
+                        },
+                        "source": {
+                          "type": "string",
+                          "maxLength": 4096
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "source"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "texture"
+                        },
+                        "pattern": {
+                          "type": "string",
+                          "enum": [
+                            "grain",
+                            "dots"
+                          ]
+                        },
+                        "color": {
+                          "type": "string",
+                          "pattern": "^#[a-fA-F0-9]{6}$"
+                        },
+                        "seed": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 4294967295
+                        },
+                        "density": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1
+                        },
+                        "scale": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 128
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "pattern",
+                        "color",
+                        "seed",
+                        "density",
+                        "scale"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "x",
+                "y",
+                "width",
+                "height",
+                "paint"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "version",
+          "pages",
+          "nodes"
+        ],
+        "additionalProperties": false
+      },
       "PhotoRecipe": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -1867,6 +2207,9 @@
                           ],
                           "additionalProperties": false
                         }
+                      },
+                      "scene": {
+                        "$ref": "#/components/schemas/Scene"
                       }
                     },
                     "required": [
@@ -2280,6 +2623,9 @@
                                 ],
                                 "additionalProperties": false
                               }
+                            },
+                            "scene": {
+                              "$ref": "#/components/schemas/Scene"
                             }
                           },
                           "required": [
@@ -2796,6 +3142,9 @@
                                       ],
                                       "additionalProperties": false
                                     }
+                                  },
+                                  "scene": {
+                                    "$ref": "#/components/schemas/Scene"
                                   }
                                 },
                                 "required": [
@@ -3315,6 +3664,9 @@
                                 ],
                                 "additionalProperties": false
                               }
+                            },
+                            "scene": {
+                              "$ref": "#/components/schemas/Scene"
                             }
                           },
                           "required": [
@@ -3804,6 +4156,9 @@
                           ],
                           "additionalProperties": false
                         }
+                      },
+                      "scene": {
+                        "$ref": "#/components/schemas/Scene"
                       }
                     },
                     "required": [
@@ -4217,6 +4572,9 @@
                                 ],
                                 "additionalProperties": false
                               }
+                            },
+                            "scene": {
+                              "$ref": "#/components/schemas/Scene"
                             }
                           },
                           "required": [
@@ -4742,6 +5100,9 @@
                                 ],
                                 "additionalProperties": false
                               }
+                            },
+                            "scene": {
+                              "$ref": "#/components/schemas/Scene"
                             }
                           },
                           "required": [
@@ -9754,6 +10115,9 @@
                                       ],
                                       "additionalProperties": false
                                     }
+                                  },
+                                  "scene": {
+                                    "$ref": "#/components/schemas/Scene"
                                   }
                                 },
                                 "required": [
@@ -10257,6 +10621,9 @@
                           ],
                           "additionalProperties": false
                         }
+                      },
+                      "scene": {
+                        "$ref": "#/components/schemas/Scene"
                       }
                     },
                     "required": [
@@ -10670,6 +11037,9 @@
                                 ],
                                 "additionalProperties": false
                               }
+                            },
+                            "scene": {
+                              "$ref": "#/components/schemas/Scene"
                             }
                           },
                           "required": [
@@ -11188,6 +11558,9 @@
                                     ],
                                     "additionalProperties": false
                                   }
+                                },
+                                "scene": {
+                                  "$ref": "#/components/schemas/Scene"
                                 }
                               },
                               "required": [
@@ -11612,6 +11985,9 @@
                                     ],
                                     "additionalProperties": false
                                   }
+                                },
+                                "scene": {
+                                  "$ref": "#/components/schemas/Scene"
                                 }
                               },
                               "required": [
@@ -13715,6 +14091,9 @@
                                               ],
                                               "additionalProperties": false
                                             }
+                                          },
+                                          "scene": {
+                                            "$ref": "#/components/schemas/Scene"
                                           }
                                         },
                                         "required": [

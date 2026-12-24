@@ -45,6 +45,7 @@ function looksUnsupportedDoc(doc: unknown): boolean {
 		record.schemaVersion !== 1
 	)
 		return true;
+	if ("scene" in record && !ProjectDocument.safeParse(record).success) return true;
 	if (record.kind === "video" || "timeline" in record || "clips" in record)
 		return true;
 	return false;
@@ -234,6 +235,7 @@ export class Autosave {
 		await this.projects.s.run(async (tx) => {
 			const h = await current(tx, id);
 			check(h.revision === expected && !h.deleted, "stale");
+			if (value.scene) check(await supported(tx, "projects", value), "unsupported_document");
 			const existingRaw = await tx.get("journal/" + id);
 			if (existingRaw !== undefined) {
 				if (isUnsupportedRaw(existingRaw)) check(false, "unsupported_document");

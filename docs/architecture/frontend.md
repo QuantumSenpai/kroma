@@ -17,3 +17,5 @@ Original pixel lowercase **k**, typography first, maximum canvas, minimal chrome
 | #090909 | #171717 | #F6F5F0 | #B9AEFF | #E57561 | #F5E889 | #55A69A |
 
 Geist Pixel, Geist Sans, IBM Plex Mono and Instrument Serif. Verify distribution rights and fallback metrics before bundling. [Graphics specifications](graphics-engine.md).
+
+04 verified in the [platform probes](../verification/04.md) — share a headless CPU compositor and local font masks between the Node reference, offline browser and isolated Expo host. No screens.
