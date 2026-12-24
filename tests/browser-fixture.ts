@@ -1,3 +1,4 @@
+import {stylesProbe} from "./styles-probe.ts";
 import {graphicsProbe,type Reference} from "./graphics-probe.ts"
 import { Dexie } from "dexie";
 import { schema, web } from "../apps/web/storage.ts";
@@ -250,5 +251,13 @@ export async function verifyGraphics(initial:boolean,opfs:boolean,bytes:number[]
  check(store.opfs===opfs,"graphics storage")
  const spaces=new Workspaces(store.database,store.files)
  try{return await graphicsProbe(spaces,initial,bytes,ref)}
+ finally{await spaces.close()}
+}
+
+export async function verifyStyles(initial:boolean,opfs:boolean,bytes:number[],ref:Parameters<typeof stylesProbe>[3]){
+ const store=await web("styles-"+opfs,opfs)
+ check(store.opfs===opfs,"styles storage")
+ const spaces=new Workspaces(store.database,store.files)
+ try{return await stylesProbe(spaces,initial,bytes,ref)}
  finally{await spaces.close()}
 }

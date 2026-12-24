@@ -1,6 +1,6 @@
 # Kroma
 
-Offline-first personal photo editor and static graphics studio. Current code includes a local Hono/Supabase backend and verified headless guest storage on Android emulator and Chrome, history, archives, optional metadata sync and headless CPU photo and [graphics rendering](docs/verification/04.md). No editor UI or AI services. See the [documentation index](docs/index.md), [handoff](docs/handoff.md) and [phase gates](docs/roadmap.md). Follow [AGENTS](AGENTS.md) before work.
+Offline-first personal photo editor and static graphics studio. Current code includes a local Hono/Supabase backend and verified headless guest storage on Android emulator and Chrome, history, archives, optional metadata sync and headless CPU photo and [graphics rendering](docs/verification/04.md), plus [offline styles and measured suggestions](docs/verification/05.md). No editor UI or AI services. See the [documentation index](docs/index.md), [handoff](docs/handoff.md) and [phase gates](docs/roadmap.md). Follow [AGENTS](AGENTS.md) before work.
 
 ## First run on Apple Silicon
 
@@ -20,6 +20,7 @@ pnpm test:recovery
 pnpm test:sync
 pnpm test:photo
 pnpm test:graphics
+pnpm test:styles
 pnpm test:integration
 pnpm docs:check
 pnpm build

@@ -12,5 +12,12 @@ export const mixer=z.array(z.strictObject({centre:z.number().min(0).lt(360),widt
 const wheel=z.strictObject({hue:z.number().min(0).lt(360),saturation:unit,luminance:signed})
 export const grading=z.strictObject({shadows:wheel.optional(),midtones:wheel.optional(),highlights:wheel.optional(),balance:signed.optional(),blending:unit.optional()})
 export const detail=z.strictObject({sharpen:unit.optional(),radius:z.number().min(.5).max(8).optional(),clarity:signed.optional(),texture:signed.optional(),blur:z.number().min(0).max(12).optional(),grain:unit.optional(),seed:z.int().min(0).max(0xffffffff).optional(),vignette:signed.optional(),falloff:unit.optional()})
-export const PhotoRecipe=z.strictObject({version:z.literal(1),geometry:geometry.optional(),light:light.optional(),colour:colour.optional(),curves:curves.optional(),mixer:mixer.optional(),grading:grading.optional(),detail:detail.optional()})
+const triple=z.tuple([unit,unit,unit])
+export const Cube=z.strictObject({
+ version:z.literal(1),size:z.int().min(2).max(9),
+ min:triple,max:triple,intensity:unit,values:z.array(triple).min(8).max(729),
+}).refine(c=>c.values.length===c.size**3&&c.min.every((v,i)=>v<c.max[i]!),"invalid LUT domain or grid")
+export type Cube=z.infer<typeof Cube>
+export const Look=z.strictObject({version:z.literal(1),light:light.optional(),colour:colour.optional(),lut:Cube.optional()})
+export const PhotoRecipe=z.strictObject({version:z.literal(1),geometry:geometry.optional(),light:light.optional(),colour:colour.optional(),curves:curves.optional(),mixer:mixer.optional(),grading:grading.optional(),detail:detail.optional(),lut:Cube.optional()})
 export type PhotoRecipe=z.infer<typeof PhotoRecipe>

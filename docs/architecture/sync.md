@@ -20,3 +20,7 @@ Each run captures a persistent consent generation. Worker transactions require t
 04 verified in [local tests](../verification/04.md) — reuse metadata queue and flat layer IDs for all pages, including hidden groups. No file transfer, migration or consent changes. Reuse the same asset reference discovery for local and server links.
 
 Server project_assets links and client descriptor discovery both derive from assetIds after scene coverage checks. A local reference can point to an imported original, a missing archive descriptor or a known sync record. Asset registration still sends only the v1 MIME, size and dimensions. Scene text and restricted SVG geometry are part of opt-in project metadata. The older client cannot interpret the scene extension and must keep the document opaque.
+
+05 verified via [loopback sync](../verification/05.md) — reuse validated library and project metadata under existing explicit consent. Never persist or queue histograms or automatic proposals by default. No automatic media transfer.
+
+A loopback sync push stored the optional look and design fields. Collection reads recovered the exact JSON. Invalid replacements failed without incrementing the revision. No migration or new endpoint. Explicitly saved metadata can include local LUT triples and layout definitions. The selected library records have no references to bound photos.

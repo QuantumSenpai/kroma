@@ -49,3 +49,9 @@ Pause followed by immediate opt-in must invalidate outstanding work from the pre
 Bound flat graphs before traversal. Accept only a small anchored SVG grammar for filled geometry and never pass markup to a DOM, network or native SVG engine. Fonts ship as trusted local masks. No user font parsing. Include hidden and clipped placements in asset checks. Retain opaque UUID guards on discard. Page deletion must never delete an original. No changes to consent or storage schemas.
 
 Unknown scene shapes remain read-only in heads, journals and recovery candidates. A scene archive must supply a descriptor including digest for each referenced original even when omitting bytes. Consent to sync includes editable text and inert SVG geometry. Never put secrets in either. [04 evidence](verification/04.md).
+
+### 05 style and Auto boundary
+
+Only local whitelisted fonts, strict palette colours and versioned inert JSON. Bound input bytes, component count, expansion, depth, slot lengths, cube dimensions and domains. Reject scripts, URLs, HTML, unknown properties, cycles and missing or unowned originals. No network or model calls from Auto. Keep analysis temporary. Never include source bytes in library records.
+
+readStylePack caps JSON at 64 KiB. Use strict numeric controls, 2–9 cube edges, normalized domains, 32 named definitions, 48 expanded visits and six path levels. Reject duplicate IDs, cycles, dangling or unreachable components, missing slot types and malformed token values. Input names and runtime text slots reject markup, control characters, schemes and URL forms. No HTML, script, external font or network interpreter exists. Legacy free text remains inert. Require a managed original with successful local digest verification before composing. Archive and rendering retain their independent size checks. [05 evidence](verification/05.md).

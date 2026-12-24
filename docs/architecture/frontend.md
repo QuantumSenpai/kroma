@@ -19,3 +19,7 @@ Original pixel lowercase **k**, typography first, maximum canvas, minimal chrome
 Geist Pixel, Geist Sans, IBM Plex Mono and Instrument Serif. Verify distribution rights and fallback metrics before bundling. [Graphics specifications](graphics-engine.md).
 
 04 verified in the [platform probes](../verification/04.md) — share a headless CPU compositor and local font masks between the Node reference, offline browser and isolated Expo host. No screens.
+
+05 verified in [shared platform probes](../verification/05.md) — use shared headless analysis, ephemeral proposals and explicit caller-driven saves. No editor screens or production export.
+
+Use suggest on a caller-chosen input. A host may edit the returned JSON, rebind slots or override the preview recipe. Compare the baseline and preview at the same dimensions and crop. Dropping the returned value rejects a proposal. Recomputing with zero strength resets the grade. Use existing project history for undo and redo after an explicit save. The headless API provides no studio screens.

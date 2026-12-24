@@ -1,3 +1,4 @@
+import {styleReference} from "../tests/styles-fixture.ts";
 import {graphicsReference} from "../tests/graphics-reference.ts";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -38,6 +39,7 @@ const workerBuild=await build({
 if(!Array.isArray(workerBuild)||!workerBuild[0])throw Error('worker build failed');
 const workerFiles=new Map(workerBuild[0].output.map(file=>[file.fileName,file.type==='asset'?Buffer.from(file.source):Buffer.from(file.code)]));
 const graphics=await graphicsReference();
+const styles=await styleReference();
 const profile = await mkdtemp(join(tmpdir(), "kroma-browser-"));
 try {
 	for (const initial of [true, false]) {
@@ -124,6 +126,9 @@ try {
  const result=await page.evaluate(async({initial,opfs,bytes,ref})=>Reflect.get(globalThis,"KromaTests").verifyGraphics(initial,opfs,bytes,ref),{initial,opfs,...graphics})
  check(externalRequests.length===0,"unexpected network")
  console.log(browser.version(),opfs?"OPFS":"Blob","graphics",result)
+ const styled=await page.evaluate(async({initial,opfs,bytes,ref})=>Reflect.get(globalThis,"KromaTests").verifyStyles(initial,opfs,bytes,ref),{initial,opfs,...styles})
+ check(externalRequests.length===0,"unexpected styles network")
+ console.log(browser.version(),opfs?"OPFS":"Blob","styles",styled)
 				await page.evaluate(
 					async (args) => {
 						try {

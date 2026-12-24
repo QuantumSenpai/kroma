@@ -1,4 +1,5 @@
-import { PhotoRecipe } from "./photo.ts";
+import {Design,inert} from "./design.ts";
+import { Look, PhotoRecipe } from "./photo.ts";
 import { z } from "zod";
 import {id, Scene, validScene} from "./scene.ts";
 export {id};
@@ -58,14 +59,25 @@ export const Layer = object({
 	]),
 	edits,
 });
-export const Preset = object({ ...version, name, intensity: unit, edits });
+export const Preset = object({ ...version, name, intensity: unit, edits, look: Look.optional() })
+ .refine(p=>!p.look||(!p.edits.length&&inert(p.name)), "invalid look");
 export const Template = object({
 	...version,
 	name,
 	width: size,
 	height: size,
 	layers: z.array(Layer).max(128),
-});
+ design:Design.optional(),
+}).refine(t=>!t.design||(!t.layers.length&&inert(t.name)&&t.width<=4096&&t.height<=4096&&t.width*t.height<=4_000_000),"invalid design");
+export type Template=z.infer<typeof Template>
+export type Preset=z.infer<typeof Preset>
+export const StylePack=object({...version,template:Template,preset:Preset})
+ .refine(p=>p.template.design&&p.preset.look,"missing design or look")
+export type StylePack=z.infer<typeof StylePack>
+export function readStylePack(json:string){
+ if(typeof json!=="string"||json.length>65536||new TextEncoder().encode(json).length>65536)throw Error("style pack byte limit")
+ return StylePack.parse(JSON.parse(json))
+}
 export const ExportSettings = object({
 	...version,
 	width: size,

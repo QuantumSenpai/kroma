@@ -1,3 +1,6 @@
+import {customize} from "./styles-probe.ts"
+import {lighting} from "./styles-fixture.ts"
+import {suggest} from "../packages/offline/styles/auto.ts"
 import {artwork} from './graphics-probe.ts'
 import { changes, entity, Mutation } from "../packages/contracts/api.ts";
 import { pullPage } from "../packages/database/sync.ts";
@@ -524,4 +527,18 @@ it('links hidden nested scene media and rejects missing originals on the server'
  await call('DELETE','assets/'+asset,{baseRevision:1},a.token,409)
  await call('DELETE','projects/'+id,{baseRevision:1})
  await call('DELETE','assets/'+asset,{baseRevision:1})
+})
+
+it("round trips inert template and LUT metadata and rejects unsafe replacements", async () => {
+ const {template,preset}=customize(suggest(lighting().mixed,{purpose:"launch",width:480,height:600}).suggestions[0]!.pack)
+ const operations=[{resource:"presets",document:preset},{resource:"templates",document:template}].map(record=>({...record,action:"create",id:uuid(),operationId:uuid()}))
+ await call("POST","sync/push",{deviceId,operations})
+ for(const op of operations){
+  const path=op.resource+"/"+op.id
+  const saved=async()=> (await call("GET",op.resource)).items.find((item:{id:string})=>item.id===op.id)
+  expect((await saved()).document).toEqual(op.document)
+  const invalid=op.resource==="templates"?{...template,design:{...template.design,root:"unknown"}}:{...preset,look:{...preset.look,lut:{...preset.look!.lut,intensity:2}}}
+  await call("PATCH",path,{baseRevision:1,document:invalid},a.token,400)
+  expect(await saved()).toMatchObject({revision:1,document:op.document})
+ }
 })

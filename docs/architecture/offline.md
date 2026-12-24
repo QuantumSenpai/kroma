@@ -33,3 +33,9 @@ Browser compatibility decision — the future-schema test exposed Dexie's automa
 An optional scene links the existing layer pool by ID. Validate placement coverage before save, recovery, archive publication and rendering. Retain descriptor-only imports and history. Reject unresolved scene media without a local, imported or sync descriptor.
 
 04 review — apply asset checks to direct rendering too, before allocating the page. Require a digest-bearing descriptor for scene assets in archives, including snapshots. Metadata-only cloud records without a digest require explicit local relink before packing. Existing non-scene v1 nullable descriptors stay valid. Verify embedded transfer into an empty guest per archive.
+
+### 05 local style records
+
+Keep local presets and templates in the existing library and selected .kroma manifest arrays. Templates contain placeholders, bound project layers own the references. Save resolved scenes and photo recipes through existing history. No DB or archive version change.
+
+Standalone JSON packs hold no user slot values, asset UUIDs or original bytes. To preserve reusable settings in a .kroma file, explicitly save each via library and pass the preset and template IDs in pack options. Only resolved project layers reference managed media. Import assigns fresh library IDs. The current head and its history do not depend on the continued presence of the source template. See the [restart and reapplication test](../../tests/styles-probe.ts).

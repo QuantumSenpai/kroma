@@ -1,3 +1,4 @@
+import {applyCube} from './lut.ts'
 import {PhotoRecipe} from '../../contracts/photo.ts'
 import {active,check} from '../storage.ts'
 import {mapGeometry} from './geometry.ts'
@@ -38,11 +39,12 @@ function adjust(rgb:RGB,p:PhotoRecipe){
  if(p.colour)balance(rgb,p.colour)
  if(p.light)illuminate(rgb,p.light)
  if(p.colour)chroma(rgb,p.colour)
- if(p.curves||p.mixer?.length||p.grading){
+ if(p.curves||p.mixer?.length||p.grading||p.lut?.intensity){
  for(let c=0;c<3;c++)rgb[c]=encoded(clip(rgb[c]!))
  if(p.curves)applyCurves(rgb,p.curves)
  if(p.mixer?.length)rgb=mix(rgb,p.mixer)
  if(p.grading)grade(rgb,p.grading)
+ if(p.lut?.intensity)applyCube(rgb,p.lut)
  for(let c=0;c<3;c++)rgb[c]=linear(rgb[c]!)
  }
  return rgb
@@ -90,7 +92,7 @@ export async function renderPhoto(src:Raster,input:PhotoRecipe,opts:RenderOption
  const bytes=src.data.byteLength+4*width*height+width*16*(2*(rows+2*halo)+3*rows)
  check(bytes<=192*1024**2,'render memory budget')
  const out=new Uint8Array(width*height*4)
- const neutral=!stack.length&&!p.light&&!p.colour&&!p.curves&&!p.mixer&&!p.grading&&!p.detail
+ const neutral=!stack.length&&!p.light&&!p.colour&&!p.curves&&!p.mixer&&!p.grading&&!p.detail&&!p.lut?.intensity
  const idle=opts.yieldControl??(()=>new Promise<void>(resolve=>setTimeout(resolve,0)))
  let last=Date.now()
  for(let y0=0;y0<height;y0+=rows){
