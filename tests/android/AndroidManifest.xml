@@ -1,0 +1,13 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="studio.kroma.receiver">
+  <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36"/>
+  <application android:label="Kroma test receiver">
+    <activity android:name=".Receive" android:exported="true">
+      <intent-filter>
+        <action android:name="android.intent.action.SEND"/>
+        <action android:name="com.instagram.share.ADD_TO_STORY"/>
+        <category android:name="android.intent.category.DEFAULT"/>
+        <data android:mimeType="image/*"/>
+      </intent-filter>
+    </activity>
+  </application>
+</manifest>

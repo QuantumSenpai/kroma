@@ -1,6 +1,6 @@
 # Kroma
 
-Offline-first personal photo editor and static graphics studio. Current code includes a local Hono/Supabase backend and verified headless guest storage on Android emulator and Chrome, history, archives, optional metadata sync and headless CPU photo and [graphics rendering](docs/verification/04.md), plus [offline styles and measured suggestions](docs/verification/05.md) and [image export](docs/verification/06.md). No editor UI or AI services. See the [documentation index](docs/index.md), [handoff](docs/handoff.md) and [phase gates](docs/roadmap.md). Follow [AGENTS](AGENTS.md) before work.
+Offline-first personal photo editor and static graphics studio. Current code includes a local Hono/Supabase backend and verified headless guest storage on Android emulator and Chrome, history, archives, optional metadata sync and headless CPU photo and [graphics rendering](docs/verification/04.md), plus [offline styles and measured suggestions](docs/verification/05.md) and [image export](docs/verification/06.md). The [Phase 07 Android studio](docs/verification/07.md) runs in Expo Go. Physical OPPO verification remains open. No AI services. See the [documentation index](docs/index.md), [handoff](docs/handoff.md) and [phase gates](docs/roadmap.md). Follow [AGENTS](AGENTS.md) before work.
 
 ## First run on Apple Silicon
 
@@ -34,6 +34,10 @@ The server requires SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY, 
 
 `docker build -t kroma-api:local .` builds the API separately. Use runtime environment injection, never bake in .env. Container loopback differs from host loopback. For Docker Desktop use host.docker.internal for database and Supabase connections and ensure signed URLs resolve for their consumer. The normal dev path runs Node natively.
 
+
+## Android studio
+
+With an Android 14 test emulator running and Expo Go 58.0.7 installed, follow the [Android launch and interaction checks](docs/verification/07.md#reproduce). Guest editing uses the local library and requires no account or database server. Run `pnpm test:offline` for storage and Android studio regressions.
 
 ## Additional checks
 

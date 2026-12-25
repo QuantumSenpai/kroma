@@ -1,6 +1,6 @@
 # Platform boundary · Pixel Editorial
 
-[Mobile](../../apps/mobile/storage.ts) and [web](../../apps/web/storage.ts) contain headless bindings. There are no studio screens or installed PWA. [Offline data](offline.md) and [security](../security.md) govern both. A [separate verification host](../verification/02b.md#android-reproduction) runs with Expo Go on the Android emulator. There is no production native host. Phone, iOS and release-build checks remain open.
+[Android studio](../../apps/mobile/App.tsx) uses the [mobile bindings](../../apps/mobile/storage.ts) in Expo Go. The [web bindings](../../apps/web/storage.ts) remain headless. [Offline data](offline.md) and [security](../security.md) govern both. Keep the [separate verification host](../verification/02b.md#android-reproduction) independent of the studio UI and its sharing module. Phone, iOS and release-build checks remain open.
 
 ## PLANNED creative flow
 
@@ -27,3 +27,33 @@ Use suggest on a caller-chosen input. A host may edit the returned JSON, rebind 
 ### Phase 06 headless delivery
 
 Call exportImage with the current session, snapshot, settings and optional pageId, signal and host compressor. Use [compressWeb and downloadImage](../../apps/web/export.ts) for browser download or [compressAndroid and saveGallery](../../apps/mobile/export.ts) to create a new MediaStore asset. Publish the result only on explicit user action in that same session. The browser starts a download and cannot guarantee the OS write. Android returns the new asset ID. The [readback checks](../verification/06.md) cover a disposable emulator and Chrome. UI, physical-device and release-build qualification remain in later phases.
+
+## Phase 07 Android studio design
+
+Build in apps/mobile on the existing Expo 58 bindings. Use Carbon, Ivory and Lavender, local editorial type, an original pixel k, Lucide-only control icons and photography from the workspace. Reserve the longer entrance for opening. Provide reduced motion, restrained press feedback, 48 dp targets, accessible labels, native Android back and useful error text. Only expose working actions. The 21st search returned desktop Figma screens which did not match this brief. Use the project identity.
+
+Keep guest projects in existing SQLite and managed files. Render the actual saved project, with bounded temporary previews. Apply edits through revision-checked Projects calls. Use the host photo picker, existing local template compiler and image export path. Only user action may publish to Gallery or open sharing. See the [checklist](07-checklist.md).
+
+### 07 implementation and verification
+
+Preserve a poster’s canvas choice on returning to Design. Keep the existing four sizes and default new designs to 4:5. Keep deleted revisions out of editable state, including when undoing a restore. Clear stale lists on trash transitions and show a loading state while the correct rows arrive. Use the same Android output staging helper for Gallery and the explicit share action, loading the chooser only in the studio. The standalone export probe has no chooser dependency.
+
+07H observation · A square export still showed the portrait preview. Fit the Android preview to the selected aspect ratio and center crop it like exportImage. Preserve the full-size preview and existing encoder. Avoid rerendering the project for size changes.
+
+07D · Android-generated PNG working copies can carry redundant 8-bit sBIT. Verify its shape, channel depths and CRC before omitting it in memory. Preserve direct PNG bytes. The shared decoder still validates the resulting image. Never overwrite selected media.
+
+### 07J · Android install candidate
+
+Prepare an internal APK for standalone guest testing on OPPO. Keep local credentials and private content out of the build archive. Verify the candidate independently from Expo Go. Require actual phone evidence before closing the open gate.
+
+### 07J repair plan · R0–R6
+
+Execute the [Android amendment](../prompts/07-android-repair.md) in order. Measure the existing APK first. Use Android sampled decoding and a bounded off-thread working raster for interactive feedback. Keep the full-resolution CPU renderer as the export authority. Compare opaque settled preview samples against the same geometry using a proposed mean absolute channel limit of 5/255, worst 20/255 away from edges. Check alpha separately and inspect text, antialiasing and border differences visually. Preserve earlier documents and avoid schema changes. Build the visual gallery, local scoring, explicit Story handoff and launcher only after the pixel path.
+
+07J recovery · Verify the local Android module, stable preview, export cancellation and session teardown in the standalone build. Measure actual display changes separately from CPU timings. Use the existing CPU renderer for unsupported scenes and final output. Keep synthetic test receiver configuration outside the install candidate.
+
+07J R1 performance plan · Full-size supported photo saves use verified managed bytes, a private worker bitmap, bounded color stripes and native file output. Keep CPU fallback for all unqualified cases. Require exact decoded reference PNG samples and unchanged lossy quality 95. Check cancellation before publication.
+
+07J R1 recovery plan · Coalesce preview jobs and optimize verified imports and supported exports. Retain reference fallback for uncertain pixel parity.
+
+R1 recovery result · Android Gallery uses verified native point adjustments and integer transforms before bounded linear resize. Android alone opts into exact scene texel selection in the offline renderer. See [measurements and fallbacks](../verification/07-r1.md).

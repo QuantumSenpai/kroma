@@ -10,3 +10,4 @@ supabase/.branches/
 *.log
 .pnpm-store/
 packages/database/generated.tmp
+apps/mobile/.expo/

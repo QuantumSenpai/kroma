@@ -19,7 +19,7 @@
     "db:types": "supabase gen types typescript --schema public > packages/database/generated.tmp && mv packages/database/generated.tmp packages/database/generated.ts",
     "db:env": "node scripts/local.ts",
     "bench": "node --env-file=.env tests/bench.ts",
-    "test:offline": "vitest run tests/offline.test.ts tests/storage.test.ts",
+    "test:offline": "vitest run tests/offline.test.ts tests/storage.test.ts tests/mobile.test.ts tests/mobile-layout.test.ts",
     "test:recovery": "vitest run tests/recovery.test.ts tests/history-recovery.test.ts",
     "test:export": "vitest run tests/export.test.ts",
     "test:styles": "vitest run tests/styles.test.ts",

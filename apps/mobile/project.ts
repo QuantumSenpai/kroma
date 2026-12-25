@@ -1,0 +1,257 @@
+import {
+	Projects,
+	readRevision,
+	newState,
+	type State,
+} from "../../packages/offline/projects.ts";
+import {
+	save,
+	type Project,
+	type Session,
+} from "../../packages/offline/workspace.ts";
+import {
+	stage,
+	publish,
+	removeStage,
+	type Asset,
+} from "../../packages/offline/media.ts";
+import { decodePhoto } from "../../packages/offline/photo/decode.ts";
+import { pngCrc } from "../../packages/offline/png.ts";
+import { renderLayer } from "../../packages/offline/photo/project.ts";
+import { renderPage } from "../../packages/offline/graphics/render.ts";
+import { suggest } from "../../packages/offline/styles/auto.ts";
+import { compose } from "../../packages/offline/styles/template.ts";
+
+import type { PhotoRecipe } from "../../packages/contracts/photo.ts";
+import { check, read } from "../../packages/offline/storage.ts";
+
+export type Format = "png" | "jpeg" | "webp";
+export type Summary = Awaited<ReturnType<Projects["list"]>>[number];
+export function preferences(session: Session, format?: Format) {
+	return session.run(async (tx) => {
+		const old = await read<string>(tx, "studio/format");
+		check(
+			old === undefined || old === "jpeg" || old === "webp" || old === "png",
+			"unsupported settings",
+		);
+		if (format) await tx.put("studio/format", JSON.stringify(format));
+		return format ?? old ?? "png";
+	});
+}
+// Android's encoder can repeat the 8-bit channel depth in an sBIT chunk.
+export function workingPng(bytes: Uint8Array) {
+	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+	const channels = bytes[25] === 6 ? 4 : 3;
+	for (let p = 33; p + 12 <= bytes.length; ) {
+		const length = view.getUint32(p);
+		const tag = String.fromCharCode(...bytes.subarray(p + 4, p + 8));
+		if (tag === "sBIT") {
+			const end = p + 8 + length;
+			check(
+				length === channels &&
+					end + 4 <= bytes.length &&
+					bytes.subarray(p + 8, end).every((depth) => depth === 8) &&
+					pngCrc(bytes.subarray(p + 4, end)) === view.getUint32(end),
+				"unsupported PNG depth",
+			);
+			const result = new Uint8Array(bytes.length - length - 12);
+			result.set(bytes.subarray(0, p));
+			result.set(bytes.subarray(end + 4), p);
+			return result;
+		}
+		if (tag !== "sRGB") break;
+		p += 12 + length;
+	}
+	return bytes;
+}
+
+export async function createPhoto(
+	session: Session,
+	bytes: Uint8Array,
+	name: string,
+	signal?: AbortSignal,
+) {
+	const input = decodePhoto(bytes, signal);
+	const asset = await stage(
+		session,
+		(async function* () {
+			yield bytes;
+		})(),
+		signal,
+	);
+	const sideways = input.orientation >= 5;
+	try {
+		return await photoProject(
+			session,
+			name,
+			asset,
+			sideways ? input.height : input.width,
+			sideways ? input.width : input.height,
+			{ signal },
+		);
+	} catch (error) {
+		await removeStage(session, { ...asset, size: asset.info.bytes }).catch(
+			() => {},
+		);
+		throw error;
+	}
+}
+export async function photoProject(
+	session: Session,
+	name: string,
+	asset: Asset,
+	width: number,
+	height: number,
+	{ signal }: { signal?: AbortSignal },
+) {
+	const state = newState(session.uuid(), {
+		schemaVersion: 1,
+		name,
+		kind: "photo",
+		export: {
+			schemaVersion: 1,
+			width,
+			height,
+			format: "png",
+			range: "SDR",
+			metadata: "strip",
+		},
+		canvas: {
+			width,
+			height,
+			colour: "srgb",
+		},
+		layers: [
+			{
+				schemaVersion: 1,
+				id: session.uuid(),
+				opacity: 1,
+				edits: [],
+				content: { kind: "media", assetId: asset.id },
+			},
+		],
+	});
+	let duplicate = false;
+	const saved = await session.run(async (tx, w) => {
+		check(!signal?.aborted, "cancelled");
+
+		const known = await tx.get("digest/" + asset.info.digest);
+		if (known) {
+			const prior = await read<Asset>(tx, "asset/" + known);
+			check(prior?.info.digest === asset.info.digest, "missing descriptor");
+			const content = state.document.layers[0]!.content;
+			check(content.kind === "media", "missing media");
+			content.assetId = prior.id;
+			duplicate = true;
+		} else await publish(tx, asset);
+		await save(tx, w, state, session.uuid);
+		check(!signal?.aborted, "cancelled");
+		return state;
+	});
+	if (duplicate)
+		await removeStage(session, { ...asset, size: asset.info.bytes }).catch(
+			() => {},
+		);
+	return saved;
+}
+export function media(doc: Project) {
+	const layer = doc.layers.find((l) => l.content.kind === "media");
+	check(layer?.content.kind === "media", "missing photo");
+	return {
+		id: layer.id,
+		assetId: layer.content.assetId,
+		recipe: layer.content.photo ?? ({ version: 1 } as PhotoRecipe),
+	};
+}
+export function pixels(
+	session: Session,
+	doc: Project,
+	edge: number,
+	signal?: AbortSignal,
+	before = false,
+) {
+	if (doc.scene && !before)
+		return renderPage(session, doc, doc.scene.pages[0]!.id, signal, true);
+	return renderLayer(session, doc, media(doc).id, {
+		maxEdge: edge,
+		signal,
+		before,
+	});
+}
+export async function design(
+	session: Session,
+	state: State,
+	index: number,
+	title: string,
+	caption: string,
+	width: number,
+	height: number,
+	sample?: import("../../packages/offline/photo/decode.ts").Raster,
+	purpose: "portfolio" | "story" | "launch" = "portfolio",
+) {
+	const photo = media(state.document);
+	const raster =
+		sample ??
+		(await renderLayer(session, state.document, photo.id, {
+			maxEdge: 384,
+		}));
+	const { pack } = suggest(raster, { purpose, width, height }).suggestions[
+		index
+	]!;
+	return compose(
+		session,
+		pack.template,
+		{ photo: photo.assetId, title, caption },
+		photo.recipe,
+	);
+}
+export async function history(session: Session, state: State) {
+	return session.run(async (tx) => {
+		const stack = await read<{ past: number[]; future: number[] }>(
+			tx,
+			"history/" + state.id,
+		);
+		async function editable(revision?: number) {
+			return (
+				!!revision && !(await readRevision(tx, state.id, revision)).deleted
+			);
+		}
+		return {
+			undo: await editable(stack?.past.at(-1)),
+			redo: await editable(stack?.future.at(-1)),
+		};
+	});
+}
+
+export const designSizes = [
+	[540, 540],
+	[540, 675],
+	[432, 768],
+	[768, 432],
+] as const;
+
+export function designSize(doc: Project) {
+	if (!doc.scene) return 1;
+	const index = designSizes.findIndex(
+		([w, h]) => w === doc.canvas?.width && h === doc.canvas.height,
+	);
+	return index < 0 ? 1 : index;
+}
+
+export function nativeSize(doc: Project) {
+	check(doc.canvas, "missing canvas");
+	let { width, height } = doc.canvas;
+	if (!doc.scene) {
+		const geometry = media(doc).recipe.geometry;
+		width *= geometry?.crop?.width ?? 1;
+		height *= geometry?.crop?.height ?? 1;
+		const ratio = geometry?.crop?.ratio;
+		if (ratio) {
+			width = Math.min(width, height * ratio);
+			height = width / ratio;
+		}
+		if ((geometry?.rotation ?? 0) % 180 !== 0)
+			[width, height] = [height, width];
+	}
+	return [Math.ceil(width - 1e-10), Math.ceil(height - 1e-10)] as const;
+}

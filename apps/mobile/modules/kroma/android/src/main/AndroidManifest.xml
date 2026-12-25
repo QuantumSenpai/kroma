@@ -1,0 +1,11 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <queries><package android:name="com.instagram.android" /></queries>
+  <application>
+    <provider android:name="studio.kroma.engine.ImageProvider"
+        android:authorities="${applicationId}.kroma.images"
+        android:exported="false" android:grantUriPermissions="true">
+      <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/kroma_images"/>
+    </provider>
+    <receiver android:name="studio.kroma.engine.ExpireImages" android:exported="false"/>
+  </application>
+</manifest>

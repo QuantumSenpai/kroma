@@ -1,14 +1,14 @@
 import { randomUUID } from "expo-crypto";
-import { File, Paths } from "expo-file-system";
+import { Directory, File, Paths } from "expo-file-system";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import { encodePng } from "../../packages/offline/encode-png.ts";
 import type { Compressor, ImageFile } from "../../packages/offline/export.ts";
 import { active, check } from "../../packages/offline/storage.ts";
 import { Asset } from "expo-media-library";
 import type { Session } from "../../packages/offline/workspace.ts";
-import { stageOutput } from "./stage.ts";
+import { galleryName, stageOutput } from "./stage.ts";
 
-function staged<T>(
+export function staged<T>(
 	bytes: Uint8Array,
 	extension: ImageFile["extension"],
 	signal: AbortSignal | undefined,
@@ -22,13 +22,28 @@ export async function saveGallery(
 	session: Session,
 	image: ImageFile,
 	signal?: AbortSignal,
+	title?: string,
 ) {
 	session.valid();
 	check(["png", "jpg", "webp"].includes(image.extension), "invalid extension");
-	return staged(image.bytes, image.extension, signal, async (uri) => {
-		session.valid();
-		return (await Asset.create(uri)).id;
-	});
+	const id = randomUUID();
+	const dir = new Directory(Paths.cache, "kroma-gallery-" + id);
+	dir.create();
+	try {
+		const file = new File(dir, galleryName(image.extension, id, title));
+		return await stageOutput(
+			file,
+			Paths.availableDiskSpace,
+			image.bytes,
+			signal,
+			async (uri) => {
+				session.valid();
+				return (await Asset.create(uri)).id;
+			},
+		);
+	} finally {
+		if (dir.exists) dir.delete();
+	}
 }
 
 export const compressAndroid: Compressor = async (image, format, signal) => {

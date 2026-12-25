@@ -1,0 +1,49 @@
+{
+  "expo": {
+    "name": "Kroma",
+    "slug": "kroma-android",
+    "version": "0.1.1",
+    "icon": "./art/icon.png",
+    "platforms": [
+      "android"
+    ],
+    "orientation": "portrait",
+    "backgroundColor": "#090909",
+    "android": {
+      "versionCode": 2,
+      "adaptiveIcon": {
+        "foregroundImage": "./art/foreground.png",
+        "monochromeImage": "./art/mono.png",
+        "backgroundColor": "#090909"
+      },
+      "package": "studio.kroma.android",
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.CAMERA",
+        "android.permission.ACCESS_MEDIA_LOCATION",
+        "android.permission.READ_MEDIA_AUDIO",
+        "android.permission.READ_MEDIA_VIDEO",
+        "android.permission.READ_MEDIA_IMAGES"
+      ]
+    },
+    "plugins": [
+      "./launch.cjs",
+      "expo-font",
+      "expo-sqlite",
+      "expo-secure-store",
+      [
+        "expo-image-picker",
+        {
+          "microphonePermission": false,
+          "cameraPermission": false
+        }
+      ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "112ca09e-27d1-4375-9de4-f478edcc6fbc"
+      }
+    },
+    "owner": "kyzenn"
+  }
+}

@@ -59,6 +59,7 @@ export async function renderExport(
 	settings: Settings,
 	pageId?: string,
 	signal?: AbortSignal,
+	sampleLayers = false,
 ) {
 	active(signal);
 	const { width, height, format, range, metadata } =
@@ -80,7 +81,7 @@ export async function renderExport(
 	let image: Raster;
 	if (doc.scene) {
 		check(pageId, "select a page");
-		image = await renderPage(session, doc, pageId, signal);
+		image = await renderPage(session, doc, pageId, signal, sampleLayers);
 	} else {
 		const layer = doc.layers[0];
 		check(
@@ -120,12 +121,20 @@ export async function exportImage(
 		pageId?: string;
 		signal?: AbortSignal;
 		compress?: Compressor;
+		sampleLayers?: boolean;
 	} = {},
 ): Promise<ImageFile> {
 	const settings = ExportSettings.parse(input);
 	const { format, width, height } = settings;
 	const { signal, compress, pageId } = options;
-	const image = await renderExport(session, doc, settings, pageId, signal);
+	const image = await renderExport(
+		session,
+		doc,
+		settings,
+		pageId,
+		signal,
+		options.sampleLayers,
+	);
 	let bytes: Uint8Array;
 	if (format === "png") bytes = await encodePng(image, signal);
 	else {

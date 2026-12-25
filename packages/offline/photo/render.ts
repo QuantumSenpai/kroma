@@ -2,7 +2,7 @@ import {applyCube} from './lut.ts'
 import {PhotoRecipe} from '../../contracts/photo.ts'
 import {active,check} from '../storage.ts'
 import {mapGeometry} from './geometry.ts'
-import type {Raster} from './decode.ts'
+import {dimensions,type Raster} from './decode.ts'
 import {type RGB,linear,encoded,clip,luminance,smooth,balance,chroma,illuminate,applyCurves,mix,grade} from './colour.ts'
 
 const lut=Float64Array.from({length:256},(_,i)=>linear(i/255))
@@ -72,13 +72,13 @@ function localMean(base:Float32Array,width:number,height:number,r:number,start:n
  return mean
 }
 
-export type RenderOptions={maxEdge?:number,tileRows?:number,signal?:AbortSignal,before?:boolean,yieldControl?:()=>Promise<void>}
+export type RenderOptions={nodeSize?:{width:number,height:number},maxEdge?:number,tileRows?:number,signal?:AbortSignal,before?:boolean,yieldControl?:()=>Promise<void>}
 export async function renderPhoto(src:Raster,input:PhotoRecipe,opts:RenderOptions={},prior:PhotoRecipe[]=[]):Promise<Raster>{
  active(opts.signal)
  const p=PhotoRecipe.parse(opts.before?{version:1}:input),map=mapGeometry(src,p.geometry,opts.maxEdge)
  check(prior.length<=64,'too many adjustments')
  const stack=opts.before?[]:prior.map(recipe=>PhotoRecipe.parse(recipe))
- const {width,height}=map,d=p.detail??{}
+ const d=p.detail??{}
  const rows=opts.tileRows??32
  check(Number.isInteger(rows)&&rows>=1&&rows<=128,'invalid stripe size')
  const radius=(v:number)=>Math.max(1,Math.round(v*map.scale))
@@ -88,6 +88,13 @@ export async function renderPhoto(src:Raster,input:PhotoRecipe,opts:RenderOption
  {r:radius(12),amount:d.clarity??0,limit:.065},
  {r:radius(d.blur??0),amount:d.blur?1:0,limit:0}
  ].filter(b=>b.amount!==0)
+ // An axis-aligned scene layer only reads these texels. Neighbourhood filters need the full grid.
+ const node=opts.nodeSize
+ const sparse=node&&!bands.length&&node.width<=map.width&&node.height<=map.height&&(node.width<map.width||node.height<map.height)
+ const {width,height}=sparse?node:map
+ if(sparse) dimensions(width,height)
+ const column=(x:number)=>sparse?Math.floor((x+.5)*map.width/width):x
+ const row=(y:number)=>sparse?Math.floor((y+.5)*map.height/height):y
  const halo=Math.max(0,...bands.map(b=>b.r))
  const bytes=src.data.byteLength+4*width*height+width*16*(2*(rows+2*halo)+3*rows)
  check(bytes<=192*1024**2,'render memory budget')
@@ -99,12 +106,12 @@ export async function renderPhoto(src:Raster,input:PhotoRecipe,opts:RenderOption
  if(Date.now()-last>=12){await idle();last=Date.now()}
  active(opts.signal)
  const n=Math.min(rows,height-y0),top=Math.max(0,y0-halo),bottom=Math.min(height,y0+n+halo)
- if(neutral&&!p.geometry&&src.orientation===1&&width===src.width&&height===src.height){
+ if(!sparse&&neutral&&!p.geometry&&src.orientation===1&&width===src.width&&height===src.height){
  out.set(src.data.subarray(y0*width*4,(y0+n)*width*4),y0*width*4);continue
  }
  const base=new Float32Array((bottom-top)*width*4)
  for(let y=top;y<bottom;y++)for(let x=0;x<width;x++){
- const {rgb,alpha}=sample(src,map,x,y),i=((y-top)*width+x)*4
+ const {rgb,alpha}=sample(src,map,column(x),row(y)),i=((y-top)*width+x)*4
  let pixel=rgb
  for(const earlier of stack)pixel=adjust(pixel,earlier)
  base.set(adjust(pixel,p),i);base[i+3]=alpha
@@ -125,9 +132,9 @@ export async function renderPhoto(src:Raster,input:PhotoRecipe,opts:RenderOption
  }
  for(let y=0;y<n;y++)for(let x=0;x<width;x++){
  const i=(y*width+x)*4,j=((y0+y)*width+x)*4
- const distance=d.vignette?Math.hypot((x+.5)/width*2-1,(y+y0+.5)/height*2-1)/Math.SQRT2:0
+ const distance=d.vignette?Math.hypot((column(x)+.5)/map.width*2-1,(row(y+y0)+.5)/map.height*2-1)/Math.SQRT2:0
  const gain=2**(-(d.vignette??0)*2*smooth(distance**(2.5-2*(d.falloff??.5))))
- const grain=d.grain?noise(Math.floor(x/map.scale),Math.floor((y+y0)/map.scale),d.seed??0)*d.grain*.08:0
+ const grain=d.grain?noise(Math.floor(column(x)/map.scale),Math.floor(row(y+y0)/map.scale),d.seed??0)*d.grain*.08:0
  for(let c=0;c<3;c++)out[j+c]=Math.round(255*clip(encoded(clip(result[i+c]!*gain))+grain))
  out[j+3]=Math.round(255*clip(result[i+3]!))
  }

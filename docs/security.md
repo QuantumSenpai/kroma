@@ -61,3 +61,21 @@ readStylePack caps JSON at 64 KiB. Use strict numeric controls, 2–9 cube edges
 Re-encode rendered pixels only. Never forward original file data, raw EXIF, GPS, comments, paths or project identifiers. Strip source metadata by default. Allow preservation only of validated physical density for PNG photos. Reject unsupported preservation requests. Stage Android output under fresh cache names, check available space, clean up failures and publish only on explicit request. Browser downloads use local object URLs. No network, upload, project mutation, storage migration or automatic original deletion. Check cancellation and session validity before publication. OS publication can outlive the initiating process.
 
 06 verification used synthetic media in a disposable Gallery. Android writes a new asset after checking scratch space for two copies and verifying the staged size. A failed write, cancellation or publication error triggers staged-file cleanup. This check cannot reserve capacity or guarantee cleanup after process death. Android and browser destinations have independent visibility and retention policies. Location pointers are ignored without following them. Density preservation is limited to equal integer values of 1–1,000,000 pixels per metre. Unsupported source metadata may cause decode rejection. [Results and limits](verification/06.md).
+
+### 07 Android studio plan
+
+Use local guests without an account. Keep account data separate, lock existing handles on identity transitions and never transfer guest projects automatically. No automatic sync or original upload. Use only explicit photo picks. Keep previews private and disposable. Sharing requires a separate user action. Do not log credentials, file names, request bodies, tokens or sensitive errors. Verification must use synthetic or public fixtures only. Test on a disposable emulator before the physical gate.
+
+07 test boundary · The Android emulator uses an isolated guest, synthetic landscape and an optional loopback-only login fixture. No valid credentials are needed for motion checks. Capture no account input or chooser recipients. Do not send a share. Retain only synthetic screenshots and rendered output. Keep deleted projects recoverable and prevent edits to deleted heads.
+
+### Android preview distribution
+
+Limit cloud build inputs to reviewed mobile and shared sources, public artwork and dependency configuration. Exclude local environment files and credentials. Treat download links as private. Verify the release guest flow without development server configuration.
+
+07J repair plan · Isolate native builds and synthetic test media. Validate URI access, dimensions, bounds and content before decode. Limit transient previews to the active session. Never replace durable sources with previews. Restrict sharing to app-generated output with expiring read access. No signing identity changes, external posting, or personal data in measurements.
+
+07J recovery · Audit the isolated archive for test receiver overrides, probes and private files. Preserve the installed personal build on signature mismatch. Limit release measurements to the synthetic test AVD.
+
+07J R1 · Only encode from verified media in the active workspace. Restrict native writes to fresh private output paths, never original or preview files. Revalidate the session before Gallery publication.
+
+R1 recovery · Keep scratch copies isolated and preserve digest verification and session eviction during optimization.

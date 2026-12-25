@@ -84,6 +84,7 @@ export async function renderPage(
 	input: Project,
 	pageId: string,
 	signal?: AbortSignal,
+	sampleLayers = false,
 ) {
 	active(signal);
 	const doc = ProjectDocument.parse(input),
@@ -127,7 +128,17 @@ export async function renderPage(
 				const layer = doc.layers.find((l) => l.id === key)!;
 				opacity *= layer.opacity;
 				if (layer.content.kind === "media")
-					src = await renderLayer(session, doc, key, { signal });
+					src = await renderLayer(session, doc, key, {
+						signal,
+						nodeSize:
+							sampleLayers &&
+							!n.rotation &&
+							b.s === 1 &&
+							Number.isInteger(n.x) &&
+							Number.isInteger(n.y)
+								? { width: n.width, height: n.height }
+								: undefined,
+					});
 				else {
 					check(p.type, "missing type");
 					src = surface(n.width, n.height);

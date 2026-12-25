@@ -15,3 +15,8 @@ minimumReleaseAgeExclude:
 
 # Platform hosts supply Expo/React peers when the native app is assembled.
 autoInstallPeers: false
+
+# Expo fingerprint and the Android SVG selector chain require patched versions.
+overrides:
+  minimatch@10: 11.0.22
+  react-native-svg>css-select: 7.0.0
