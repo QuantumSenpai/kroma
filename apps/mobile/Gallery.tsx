@@ -14,6 +14,8 @@ import { samplePhoto, type Sample } from "./native.ts";
 import { design, designSizes, designSize, media } from "./project.ts";
 import {
 	composePage,
+	collections,
+	slideNames,
 	fitsWhole,
 	currentFamily,
 	families,
@@ -82,7 +84,11 @@ function Browse(props: Props & { sample: Sample }) {
 	if (!existing) words.reverse();
 	const [title, setTitle] = useState(words[0] ?? "");
 	const [caption, setCaption] = useState(words[1] ?? "");
-	const [all, showAll] = useState(false);
+	const [all, showAll] = useState(true);
+	const [slide, setSlide] = useState<0 | 1 | 2 | 3>(() => {
+		const role = existing ? Number(doc.scene?.pages[0]?.id.slice(-2, -1)) : 3;
+		return role === 1 || role === 2 || role === 3 ? role : 0;
+	});
 	const areas = useMemo(() => regions(sample), [sample]);
 	const [size, resize] = useState(() =>
 		doc.scene
@@ -130,6 +136,7 @@ function Browse(props: Props & { sample: Sample }) {
 	);
 	useEffect(() => {
 		if (
+			slide !== 0 ||
 			(!all && choice !== "Dispatch" && choice !== "Horizon") ||
 			looks ||
 			legacy.length
@@ -165,6 +172,7 @@ function Browse(props: Props & { sample: Sample }) {
 		};
 	}, [
 		all,
+		slide,
 		looks,
 		choice,
 		session,
@@ -241,9 +249,10 @@ function Browse(props: Props & { sample: Sample }) {
 		const rows = families.map((name) => {
 			try {
 				const document = composePage(doc, name, {
+					slide,
 					size,
-					title: title || "Your title",
-					caption: !title && !caption ? "Caption" : caption,
+					title: title || collections[name][1],
+					caption: !title && !caption ? collections[name][2] : caption,
 					aspect: info.stats.aspect,
 					sourceAspect: sample.sourceAspect,
 					focus,
@@ -272,13 +281,14 @@ function Browse(props: Props & { sample: Sample }) {
 		});
 		return [
 			...(all ? rows : rows.sort((a, b) => (b.score ?? -1) - (a.score ?? -1))),
-			...legacy,
+			...(slide === 0 ? legacy : []),
 		];
 	}, [
 		doc,
 		looks,
 		info,
 		all,
+		slide,
 		legacy,
 		size,
 		focus,
@@ -337,7 +347,7 @@ function Browse(props: Props & { sample: Sample }) {
 					<Button
 						grow
 						selected={all}
-						label="All"
+						label="Categories"
 						onPress={() => showAll(true)}
 					/>
 					<Button
@@ -348,6 +358,21 @@ function Browse(props: Props & { sample: Sample }) {
 					/>
 				</View>
 			)}
+			{!looks && (
+				<ScrollView horizontal showsHorizontalScrollIndicator={false}>
+					{([3, 0, 1, 2] as const).map((index) => (
+						<Button
+							key={index}
+							label={slideNames[index]}
+							selected={slide === index}
+							onPress={() => {
+								if (classic) select(undefined);
+								setSlide(index);
+							}}
+						/>
+					))}
+				</ScrollView>
+			)}
 			<ScrollView
 				horizontal
 				showsHorizontalScrollIndicator={false}
@@ -356,18 +381,20 @@ function Browse(props: Props & { sample: Sample }) {
 			>
 				{rows.map((row) => {
 					const picked = choice === row.name;
+					const label =
+						collections[row.name as keyof typeof collections]?.[0] ?? row.name;
 					return (
 						<Pressable
-							key={row.name}
+							key={label}
 							accessibilityRole="button"
 							accessibilityState={{ selected: picked }}
-							accessibilityLabel={row.name}
+							accessibilityLabel={label}
 							onPress={() => select(row.name)}
-							style={{ width: expanded ? 176 : 107, gap: 4 }}
+							style={{ width: expanded ? 194 : 119, gap: 4 }}
 						>
 							<View
 								style={{
-									height: expanded ? 198 : 103,
+									height: expanded ? 246 : 143,
 									padding: 3,
 									borderWidth: 2,
 									borderColor: picked ? accent : "transparent",
@@ -390,7 +417,7 @@ function Browse(props: Props & { sample: Sample }) {
 									{ fontSize: 13, color: picked ? accent : "#F6F5F0" },
 								]}
 							>
-								{row.name}
+								{label}
 							</Text>
 							{"reason" in row && (
 								<Text style={[s.note, { fontSize: 12, lineHeight: 15 }]}>
@@ -431,7 +458,10 @@ function Browse(props: Props & { sample: Sample }) {
 					</ScrollView>
 					{choice && (
 						<>
-							<Text style={s.strong}>{choice} · Edit text</Text>
+							<Text style={s.strong}>
+								{collections[choice as keyof typeof collections]?.[0] ?? choice}{" "}
+								· Edit text
+							</Text>
 							<Field
 								accessibilityLabel="Title"
 								multiline

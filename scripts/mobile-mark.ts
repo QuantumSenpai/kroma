@@ -5,17 +5,20 @@ import { encodePng } from "../packages/offline/encode-png.ts";
 // The adaptive mask's 66 dp central circle contains all four mark corners.
 for (const name of ["icon", "foreground", "mono"]) {
 	const width = 1024,
-		unit = name === "icon" ? 72 : 54;
+		unit = name === "icon" ? 80 : 54;
 	const data = new Uint8Array(width * width * 4);
-	const color = name === "mono" ? [255, 255, 255, 255] : [185, 174, 255, 255];
+	const color = name === "mono" ? [255, 255, 255, 255] : [23, 16, 43, 255];
 	if (name === "icon")
-		for (let i = 0; i < data.length; i += 4) data.set([9, 9, 9, 255], i);
+		for (let i = 0; i < data.length; i += 4) data.set([192, 180, 255, 255], i);
 	for (const [x, y, w, h] of pieces) {
 		const left = 512 + unit * (x - 3.5),
 			top = 512 + unit * (y - 4.5);
 		for (let row = top; row < top + h * unit; row++)
 			for (let col = left; col < left + w * unit; col++)
-				data.set(color, 4 * (row * width + col));
+				data.set(
+					x === 5.5 && name !== "mono" ? [255, 255, 255, 255] : color,
+					4 * (row * width + col),
+				);
 	}
 	await writeFile(
 		"apps/mobile/art/" + name + ".png",

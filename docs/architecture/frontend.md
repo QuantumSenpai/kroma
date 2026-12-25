@@ -57,3 +57,7 @@ Execute the [Android amendment](../prompts/07-android-repair.md) in order. Measu
 07J R1 recovery plan · Coalesce preview jobs and optimize verified imports and supported exports. Retain reference fallback for uncertain pixel parity.
 
 R1 recovery result · Android Gallery uses verified native point adjustments and integer transforms before bounded linear resize. Android alone opts into exact scene texel selection in the offline renderer. See [measurements and fallbacks](../verification/07-r1.md).
+
+07J visual refresh · Keep fast draft frames and refine the still image for physical display density. Test peak cache usage and typography on handset. Preserve existing saved scenes and IDs when updating new compositions.
+
+07J visual recovery · Refine existing editable roles and inspect rendered photo sheets, idle preview, aspect and 1080 export cost. Preserve legacy scenes and single-slide editing.

@@ -132,7 +132,7 @@ private object Frames {
     if (version == epoch) cache.put(key, image)
   }
   fun load(app: AppContext, spec: JSONObject): Bitmap {
-    val edge = if (spec.optBoolean("small")) 220 else spec.optInt("edge",800).coerceIn(96,800)
+    val edge = spec.optInt("edge",800).coerceIn(96,1600)
     val key = spec.getString("key") + "/" + edge
     val epochAtStart = epoch
     cache.get(key)?.let { return it }
@@ -288,8 +288,18 @@ class KromaView(context: Context, app: AppContext) : ExpoView(context, app) {
     val spec = JSONObject(base, base.keys().asSequence().toList().toTypedArray())
     enqueue(spec.put("recipe", JSONObject(value)).put("edge", 480))
   }
+  // Keep the first frame and drag cheap. Refine only the latest idle preview.
+  private val refine = Runnable {
+    val base = settled ?: return@Runnable
+    if (latest !== base || !isAttachedToWindow || base.optInt("edge") != 800) return@Runnable
+    val target = max(width, height).coerceIn(800, 1600)
+    if (target > 800) {
+      val sharp = JSONObject(base, base.keys().asSequence().toList().toTypedArray())
+      enqueue(sharp.put("edge", target))
+    }
+  }
   private fun enqueue(spec: JSONObject) {
-    // Keep the settled surface at 800. More expensive live grades use a smaller derivative.
+    main.removeCallbacks(refine)
     if (spec.optInt("edge") == 480) {
       val recipe = spec.optJSONObject("recipe")
       if (spec.has("nodes") || recipe?.has("colour")==true || recipe?.has("detail")==true ||
@@ -301,9 +311,21 @@ class KromaView(context: Context, app: AppContext) : ExpoView(context, app) {
     latest = spec
     schedule()
   }
+  override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+    super.onSizeChanged(w, h, oldw, oldh)
+    val base = settled ?: return
+    val edge = latest?.optInt("edge") ?: return
+    // Expanding the editor can change the target without changing the recipe.
+    if (base.optInt("edge") == 800 && edge >= 800 && max(w,h).coerceAtMost(1600) > edge && !active) {
+      latest = base
+      main.removeCallbacks(refine)
+      main.postDelayed(refine, 120)
+    }
+  }
   override fun onAttachedToWindow() { super.onAttachedToWindow(); schedule() }
   override fun onDetachedFromWindow() {
     generation++
+    main.removeCallbacks(refine)
     frame = null
     super.onDetachedFromWindow()
   }
@@ -325,7 +347,7 @@ class KromaView(context: Context, app: AppContext) : ExpoView(context, app) {
       main.post {
         active = false
         // Drop superseded queued values. Never starve a drag whose render lasts longer than one input interval.
-        val sameDrag = spec.optInt("edge") in 360..480 && latest?.optInt("edge")==spec.optInt("edge")
+        val sameDrag = !spec.optBoolean("small") && spec.optInt("edge") in 360..480 && latest?.optInt("edge")==spec.optInt("edge")
         if(version == generation && isAttachedToWindow && (spec === latest || sameDrag)) {
           if(image != null) {
             frame = image
@@ -333,7 +355,8 @@ class KromaView(context: Context, app: AppContext) : ExpoView(context, app) {
             guides = spec.optInt("guides")
 
             invalidate()
-          } else if(spec === latest) onFailure(emptyMap<String,Any>())
+            if (spec === settled && spec.optInt("edge") == 800) main.postDelayed(refine, 120)
+          } else if(spec === latest && spec.optInt("edge") <= 800) onFailure(emptyMap<String,Any>())
         }
         if(spec !== latest || version != generation) schedule()
       }
@@ -348,7 +371,9 @@ class KromaView(context: Context, app: AppContext) : ExpoView(context, app) {
     val dx = (width - image.width * scale) / 2f
     val dy = (height - image.height * scale) / 2f
     dstRect.set(dx, dy, width - dx, height - dy)
-    canvas.drawBitmap(image, null, dstRect, paint)
+    if (Build.VERSION.SDK_INT >= 29 && Trace.isEnabled()) {
+      timed("draw.${image.width}x${image.height}") { canvas.drawBitmap(image, null, dstRect, paint) }
+    } else canvas.drawBitmap(image, null, dstRect, paint)
     if (guides > 0) {
       val inset = guides * scale
       canvas.drawRect(dx + inset, dy + inset, width - dx - inset, height - dy - inset, guideOuterPaint)

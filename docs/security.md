@@ -79,3 +79,5 @@ Limit cloud build inputs to reviewed mobile and shared sources, public artwork a
 07J R1 · Only encode from verified media in the active workspace. Restrict native writes to fresh private output paths, never original or preview files. Revalidate the session before Gallery publication.
 
 R1 recovery · Keep scratch copies isolated and preserve digest verification and session eviction during optimization.
+
+07J visual · Reference images and unverified photography stay in isolated temporary QA storage only. Exclude from source and distribution.

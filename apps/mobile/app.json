@@ -2,7 +2,7 @@
   "expo": {
     "name": "Kroma",
     "slug": "kroma-android",
-    "version": "0.1.1",
+    "version": "0.1.2",
     "icon": "./art/icon.png",
     "platforms": [
       "android"
@@ -10,11 +10,11 @@
     "orientation": "portrait",
     "backgroundColor": "#090909",
     "android": {
-      "versionCode": 2,
+      "versionCode": 3,
       "adaptiveIcon": {
         "foregroundImage": "./art/foreground.png",
         "monochromeImage": "./art/mono.png",
-        "backgroundColor": "#090909"
+        "backgroundColor": "#C0B4FF"
       },
       "package": "studio.kroma.android",
       "blockedPermissions": [

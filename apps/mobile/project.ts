@@ -233,7 +233,7 @@ export const designSizes = [
 export function designSize(doc: Project) {
 	if (!doc.scene) return 1;
 	const index = designSizes.findIndex(
-		([w, h]) => w === doc.canvas?.width && h === doc.canvas.height,
+		([w, h]) => !!doc.canvas && w * doc.canvas.height === h * doc.canvas.width,
 	);
 	return index < 0 ? 1 : index;
 }

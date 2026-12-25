@@ -1,21 +1,23 @@
 import { expect, test } from "vitest";
 import { fixture } from "./fixture.ts";
 import { chart, testPng } from "./photo-fixture.ts";
-import { createPhoto, media } from "../apps/mobile/project.ts";
+import { createPhoto, media, designSize } from "../apps/mobile/project.ts";
 import {
 	composePage,
+	collections,
 	fitsWhole,
 	currentFamily,
 	families,
 	withGrade,
 } from "../apps/mobile/designs.ts";
+import { layoutText } from "../packages/offline/graphics/text.ts";
 import { frameSpec } from "../apps/mobile/frames.ts";
 import { Projects } from "../packages/offline/projects.ts";
 import { ProjectDocument } from "../packages/contracts/media.ts";
 import { renderPage } from "../packages/offline/graphics/render.ts";
 import { writeFile } from "node:fs/promises";
 
-test("six families, four destinations, two source directions and two lengths", async ({
+test("six families, four slide styles, four destinations, two source directions and two lengths", async ({
 	onTestFinished,
 }) => {
 	const { s, p, close, restart } = await fixture();
@@ -38,46 +40,61 @@ test("six families, four destinations, two source directions and two lengths", a
 			),
 			"Untitled",
 		);
-		for (const long of [false, true])
-			for (const size of [0, 1, 2, 3])
-				for (const family of families) {
-					const opts = {
-						size,
-						aspect,
-						focus: { x: 0.42, y: 0.44 },
-						fit: false,
-						color: "#c5ad96",
-						title: long ? "Where the light falls\nacross the hills" : "Dusk",
-						caption: long ? "A walk along the western ridge" : "Evening",
-					};
-					const poster = composePage(photo.document, family, opts);
-					expect(
-						ProjectDocument.parse(JSON.parse(JSON.stringify(poster))),
-					).toEqual(poster);
-					expect(currentFamily(poster)).toBe(family);
-					expect(frameSpec(poster)?.nodes?.some((n) => n.kind === "text")).toBe(
-						true,
-					);
-					expect(
-						poster.layers
-							.filter((l) => l.content.kind === "text")
-							.map((l) => l.content.kind === "text" && l.content.text),
-					).toEqual([opts.title, opts.caption]);
-					if (process.env.KROMA_SHEETS) {
-						const image = await renderPage(
-							s,
-							poster,
-							poster.scene!.pages[0]!.id,
+		for (const slide of [0, 1, 2, 3] as const)
+			for (const long of [false, true])
+				for (const size of [0, 1, 2, 3])
+					for (const family of families) {
+						const opts = {
+							slide,
+							size,
+							aspect,
+							focus: { x: 0.42, y: 0.44 },
+							fit: false,
+							color: "#c5ad96",
+							title: long
+								? "Where the light falls\nacross the hills"
+								: collections[family][1],
+							caption: long
+								? "A walk along the western ridge"
+								: collections[family][2],
+						};
+						const poster = composePage(photo.document, family, opts);
+						expect(
+							ProjectDocument.parse(JSON.parse(JSON.stringify(poster))),
+						).toEqual(poster);
+						expect(currentFamily(poster)).toBe(family);
+						expect(designSize(poster)).toBe(size);
+						expect(Math.min(poster.canvas!.width, poster.canvas!.height)).toBe(
+							1080,
 						);
-						await writeFile(
-							process.env.KROMA_SHEETS + "/tile" + index + ".png",
-							testPng(image),
-						);
+						expect(
+							frameSpec(poster)?.nodes?.some((n) => n.kind === "text"),
+						).toBe(true);
+						expect(
+							poster.layers
+								.filter((l) => l.content.kind === "text")
+								.map((l) => l.content.kind === "text" && l.content.text),
+						).toEqual([opts.title, opts.caption]);
+						if (
+							process.env.KROMA_SHEETS &&
+							size === 1 &&
+							aspect === 1.5 &&
+							!long
+						) {
+							const image = await renderPage(
+								s,
+								poster,
+								poster.scene!.pages[0]!.id,
+							);
+							await writeFile(
+								process.env.KROMA_SHEETS + "/tile" + index + ".png",
+								testPng(image),
+							);
+						}
+						index++;
 					}
-					index++;
-				}
 	}
-	expect(index).toBe(96);
+	expect(index).toBe(384);
 	const state = await createPhoto(
 		s,
 		testPng(chart(32, 32, () => [40, 40, 40, 255])),
@@ -104,6 +121,25 @@ test("six families, four destinations, two source directions and two lengths", a
 		expect(() =>
 			composePage(state.document, "Signal", { ...opts, title: text }),
 		).toThrow();
+	const narrow = composePage(state.document, "Margin", {
+		...opts,
+		slide: 1,
+		title: "Crossing the mountains",
+	});
+	const headline = narrow.scene!.nodes.find(
+		(n) => n.paint.kind === "layer" && n.paint.type,
+	)!;
+	if (headline.paint.kind !== "layer" || !headline.paint.type)
+		throw Error("Missing headline");
+	const lines = layoutText(
+		"Crossing the mountains",
+		headline.paint.type,
+		headline.width,
+		headline.height,
+	).lines;
+	expect(
+		lines.map((line) => line.glyphs.map((g) => g.char).join("")).join(" "),
+	).toBe("Crossing the mountains");
 	const changed = withGrade(page, { version: 1, light: { exposure: 1 } });
 	expect(
 		changed.layers.filter(

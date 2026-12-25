@@ -5,7 +5,13 @@ import {
 	useImperativeHandle,
 	type Ref,
 } from "react";
-import { ActivityIndicator, Image, Text, View } from "react-native";
+import {
+	ActivityIndicator,
+	Image,
+	Text,
+	View,
+	useWindowDimensions,
+} from "react-native";
 import { File, Paths } from "expo-file-system";
 import { encodePng } from "../../packages/offline/encode-png.ts";
 import type { Session } from "../../packages/offline/workspace.ts";
@@ -116,7 +122,7 @@ function Frame(props: Props) {
 						...spec,
 						revision: state.revision,
 						small,
-						edge: small ? 220 : draft ? 480 : 800,
+						edge: small ? (props.contain ? 420 : 220) : draft ? 480 : 800,
 						guides: props.guides
 							? state.document.scene?.pages[0]?.safe
 							: undefined,
@@ -148,6 +154,10 @@ function Reference({
 	const [failed, fail] = useState(false);
 	const [loading, setLoading] = useState(true);
 	const [frame, setFrame] = useState({ width: 0, height: 0 });
+	const screen = useWindowDimensions();
+	const edge = small
+		? 320
+		: Math.min(1600, Math.round(screen.width * screen.scale * 1.25));
 	useEffect(() => {
 		const controller = new AbortController();
 		const { signal } = controller;
@@ -162,13 +172,7 @@ function Reference({
 			const state =
 				"document" in item ? item : await new Projects(session).open(item.id);
 			const data = await encodePng(
-				await pixels(
-					session,
-					state.document,
-					small ? 180 : 650,
-					signal,
-					before,
-				),
+				await pixels(session, state.document, edge, signal, before),
 				signal,
 			);
 			if (signal.aborted) return;
@@ -197,7 +201,7 @@ function Reference({
 			controller.abort();
 			remove();
 		};
-	}, [session, item, before, small]);
+	}, [session, item, before, edge]);
 	return (
 		<View
 			onLayout={cropRatio ? (e) => setFrame(e.nativeEvent.layout) : undefined}

@@ -283,7 +283,7 @@ private fun text(canvas:Canvas,node:JSONObject,paint:Paint) {
 }
 
 internal fun render(bitmap:Bitmap,spec:JSONObject):Bitmap = timed("render") {
-  val edge=spec.optInt("edge",800).coerceIn(64,960)
+  val edge=spec.optInt("edge",800).coerceIn(64,1600)
   val src=scaled(bitmap,edge)
   val recipe=spec.optJSONObject("recipe")
   val nodes=spec.optJSONArray("nodes")
@@ -295,7 +295,7 @@ internal fun render(bitmap:Bitmap,spec:JSONObject):Bitmap = timed("render") {
   }
   val w=spec.getInt("width")
   val h=spec.getInt("height")
-  val factor=min(1f,edge.toFloat()/max(w,h))
+  val factor=edge.toFloat()/max(w,h)
   val out=Bitmap.createBitmap(max(1,(w*factor).roundToInt()),max(1,(h*factor).roundToInt()),Bitmap.Config.ARGB_8888)
   val canvas=Canvas(out)
   canvas.scale(out.width.toFloat()/w,out.height.toFloat()/h)

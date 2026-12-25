@@ -9,6 +9,7 @@ import { designSizes, media } from "./project.ts";
 import {
 	currentFamily,
 	framing,
+	overlayFor,
 	readability,
 	type Family,
 	type Point,
@@ -141,12 +142,12 @@ export function score(
 ) {
 	const photo = doc.scene!.nodes.find(
 		(n) => !n.hidden && n.paint.kind === "layer" && !n.paint.type,
-	)!;
+	);
 	const [width, height] = designSizes[size]!;
-	const ratio = photo.width / photo.height;
-	const layer = doc.layers.find((l) => l.id === photo.id)!;
+	const ratio = photo ? photo.width / photo.height : width / height;
+	const layer = photo && doc.layers.find((l) => l.id === photo.id);
 	const crop =
-		layer.content.kind === "media" && layer.content.photo?.geometry?.crop;
+		layer?.content.kind === "media" && layer.content.photo?.geometry?.crop;
 	const base = media(doc).recipe.geometry;
 	const retention = crop
 		? clamp(
@@ -154,7 +155,8 @@ export function score(
 					((base?.crop?.width ?? 1) * (base?.crop?.height ?? 1)),
 			)
 		: 1;
-	const overlay = family === "Negative Space";
+	const role = Number(doc.scene?.pages[0]?.id.slice(-2, -1)) || 0;
+	const overlay = overlayFor(family, role);
 	const first = doc.scene!.nodes[1]!.paint;
 	const text = doc.layers.find((l) => l.content.kind === "text")?.content;
 	const paper = first.kind === "rect" ? first.color : "#ffffff";
@@ -201,18 +203,44 @@ export function score(
 		0.15 * quiet +
 		0.15 * match +
 		0.1 * tone;
-	const side = area.corner.x ? "right" : "left";
-	const reason =
-		overlay && !area.backing
-			? "Clear type on the " + side
-			: overlay
-				? "Solid backing keeps text readable"
-				: fit
-					? "Fits the entire photo"
-					: family === "Contact Sheet"
-						? "Shows two detail crops"
-						: ratio > 1
-							? "Wide photo frame"
-							: "Tall photo frame";
+	const descriptions: Record<Family, [string, string, string, string]> = {
+		Margin: [
+			"Cream cover with photo triptych",
+			"Tall photo beside detail crop",
+			"Horizon type over crop grid",
+			"Full photo with localized contrast",
+		],
+		Signal: [
+			"Full photo with acid-lime headline",
+			"Asymmetric photo above lime headline",
+			"Lime field with inset photo",
+			"Acid lime over asymmetric crop",
+		],
+		"Contact Sheet": [
+			"Staggered crops with orbital headline",
+			"Paired detail crops",
+			"Bold type over darkened panel",
+			"Bright headline over open sky",
+		],
+		"Negative Space": [
+			"Pale quote page with photo footer",
+			"Split photo and quote",
+			"Pale closing with photo strip",
+			"Moody photo with quote panel",
+		],
+		Masthead: [
+			"Cobalt masthead above wide photo",
+			"Wide photo above aligned copy",
+			"Cobalt column beside photo",
+			"Architecture with cobalt headline",
+		],
+		Sleeve: [
+			"Emerald field above inset photo",
+			"Wide photo above editorial rail",
+			"Layered offset photo block",
+			"Full photo with emerald footer",
+		],
+	};
+	const reason = descriptions[family][role] ?? "Editorial photo layout";
 	return { score, reason };
 }
