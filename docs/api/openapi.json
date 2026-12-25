@@ -201,7 +201,8 @@
                               "type": "string",
                               "enum": [
                                 "display",
-                                "mono"
+                                "mono",
+                                "signature"
                               ]
                             },
                             "size": {

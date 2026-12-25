@@ -1,3 +1,4 @@
+import { signed, signature } from "../apps/mobile/collage.ts";
 import { expect, test } from "vitest";
 import { fixture } from "./fixture.ts";
 import { chart, testPng } from "./photo-fixture.ts";
@@ -59,6 +60,10 @@ test("six families, four slide styles, four destinations, two source directions 
 								: collections[family][2],
 						};
 						const poster = composePage(photo.document, family, opts);
+						const marked = signed(poster);
+						expect(signature(marked)).toBe("Kyzenn");
+						expect(frameSpec(marked)?.nodes?.at(-1)?.kind).toBe("text");
+
 						expect(
 							ProjectDocument.parse(JSON.parse(JSON.stringify(poster))),
 						).toEqual(poster);

@@ -1,6 +1,52 @@
-# Kroma
+<p align="center">
+  <img src="apps/mobile/art/icon.png" width="82" alt="Kroma pixel K" />
+</p>
+<h1 align="center">Kroma</h1>
+<p align="center"><strong>A pocket photo studio for Android</strong><br/>
+Grade a single shot or turn six photos into one editable composition.</p>
 
-Offline-first personal photo editor and static graphics studio. Current code includes a local Hono/Supabase backend and verified headless guest storage on Android emulator and Chrome, history, archives, optional metadata sync and headless CPU photo and [graphics rendering](docs/verification/04.md), plus [offline styles and measured suggestions](docs/verification/05.md) and [image export](docs/verification/06.md). The [Phase 07 Android studio](docs/verification/07.md) runs in Expo Go. Physical OPPO verification remains open. No AI services. See the [documentation index](docs/index.md), [handoff](docs/handoff.md) and [phase gates](docs/roadmap.md). Follow [AGENTS](AGENTS.md) before work.
+<p align="center">
+  <a href="docs/verification/07-studio.md">Studio walkthrough</a> ·
+  <a href="docs/index.md">Documentation</a> ·
+  <a href="docs/roadmap.md">Roadmap</a>
+</p>
+
+---
+
+<img align="right" src="apps/mobile/art/ridge.png" width="30%" alt="A pale sun setting behind layered violet ridges" />
+
+## From camera roll to collage
+
+Open as a guest, pick your photos and edit offline. Your originals stay untouched. No account or AI service required.
+
+**One photo** opens the editor with six template categories and four layouts per category.
+
+**Two to six photos** open a collage. Kroma compares Grid, Spotlight and Filmstrip and suggests the layout that keeps the most of your photos in frame.
+
+<br clear="right" />
+
+## Try a three-photo story
+
+| Step | In the editor |
+| --- | --- |
+| 01 · Frame | Pick three photos. Try **Spotlight** for a lead image or **Filmstrip** for a sequence. |
+| 02 · Grade | Adjust the first photo, tap **Apply to all**, then fine-tune each shot independently. |
+| 03 · Letter | Apply the design and open **Text**. Drag the headline until it snaps to a guide. Rotate it or change the handwritten signature. |
+| 04 · Export | Choose **PNG**, **JPEG** or **WebP** and tap **Save to Gallery**. Reopen the editable project whenever you like. |
+
+Each collage exports as one image. Large photos use a resized working copy. See the [Android verification notes](docs/verification/07-studio.md) for limits and device coverage.
+
+## Development
+
+| Area | Start here |
+| --- | --- |
+| Android | [Expo app](apps/mobile/App.tsx) · [Editor](apps/mobile/Editor.tsx) · [Native renderer](apps/mobile/modules/kroma/android/src/main/java/studio/kroma/engine/Raster.kt) |
+| Offline engine | [Graphics](docs/verification/04.md) · [Styles](docs/verification/05.md) · [Export](docs/verification/06.md) |
+| Project | [Contributor instructions](AGENTS.md) · [Handoff](docs/handoff.md) · [Security](docs/security.md) |
+
+## Android studio
+
+Use the native Android build for multi-photo import and high-resolution live previews. For the Expo Go fallback, with an Android 14 test emulator running and Expo Go 58.0.7 installed, follow the [Android launch and interaction checks](docs/verification/07.md#reproduce). Guest editing uses the local library and requires no account or database server. Run `pnpm test:offline` for storage and Android studio regressions.
 
 ## First run on Apple Silicon
 
@@ -33,11 +79,6 @@ pnpm dev
 The server requires SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY, DATABASE_URL and CORS_ORIGIN. PORT defaults to 8787, HOST to loopback. Only the URL and public anon key may be supplied to future clients. See [.env.example](.env.example). Mailpit at http://127.0.0.1:54324 captures local verification and reset emails. The integration suite and API benchmark create disposable users and records, and refuse nonlocal URLs. Avoid concurrent resets. If local mail quotas are reached, wait for the window to reset.
 
 `docker build -t kroma-api:local .` builds the API separately. Use runtime environment injection, never bake in .env. Container loopback differs from host loopback. For Docker Desktop use host.docker.internal for database and Supabase connections and ensure signed URLs resolve for their consumer. The normal dev path runs Node natively.
-
-
-## Android studio
-
-With an Android 14 test emulator running and Expo Go 58.0.7 installed, follow the [Android launch and interaction checks](docs/verification/07.md#reproduce). Guest editing uses the local library and requires no account or database server. Run `pnpm test:offline` for storage and Android studio regressions.
 
 ## Additional checks
 

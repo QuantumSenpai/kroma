@@ -81,10 +81,10 @@ export function Studio({
 			Alert.alert(
 				"Could not finish",
 				/budget|too large/.test(message)
-					? "Choose a photo up to 12 MP and 48 MB."
+					? "Choose a file under 128 MB. Large photos are resized on Android."
 					: /space|quota|storage/i.test(message)
 						? "Free some space and try again."
-						: /unsupported|PNG|EXIF/.test(message)
+						: /unsupported|PNG|EXIF|store|decode/.test(message)
 							? "Try a different photo. This file is not supported."
 							: "Check the file and try again. Your original is safe.",
 			);
@@ -150,7 +150,7 @@ export function Studio({
 					controller.signal,
 				);
 				if (h) {
-					design(layout);
+					design(layout || !!h.document.scene);
 					setState(h);
 				}
 			} catch (error) {
@@ -366,11 +366,12 @@ export function Studio({
 									/>
 									<View style={{ padding: 20, gap: 10 }}>
 										<Text style={[s.strong, { fontSize: 22 }]}>
-											Start with a photo
+											Start with photos
 										</Text>
 										<Text style={s.note}>
-											Choose a picture from your library. Every edit is saved
-											here, separate from the original.
+											Pick one photo to edit or up to six for a collage. Large
+											photos use a smaller working copy. Originals stay
+											untouched.
 										</Text>
 									</View>
 								</View>

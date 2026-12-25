@@ -1,5 +1,6 @@
+import { signed, signature, signatureId, slots, gradeSlot } from "./collage.ts";
 import type { Preset } from "../../packages/contracts/media.ts";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Pressable, Text, View, ScrollView, Alert } from "react-native";
 const { default: Slider } =
 	require("@react-native-community/slider") as typeof import("@react-native-community/slider");
@@ -26,6 +27,7 @@ import { Button, Field, styles as s, accent } from "./ui.tsx";
 import { Preview } from "./Preview.tsx";
 
 type Props = {
+	slot: number;
 	session: Session;
 	item: State;
 	looks: boolean;
@@ -40,7 +42,7 @@ export function Gallery(props: Props) {
 	const { session, item } = props;
 	useEffect(() => {
 		let live = true;
-		samplePhoto(session, item)
+		samplePhoto(session, item, props.slot)
 			.then((v) => {
 				if (live) set(v);
 			})
@@ -50,7 +52,7 @@ export function Gallery(props: Props) {
 		return () => {
 			live = false;
 		};
-	}, [session, item]);
+	}, [session, item, props.slot]);
 	if (!sample)
 		return (
 			<Text style={s.note}>
@@ -76,12 +78,20 @@ function Browse(props: Props & { sample: Sample }) {
 	const item = grade?.item ?? props.item,
 		sample = grade?.sample ?? props.sample;
 	const doc = item.document;
+	const current = useMemo(() => slots(doc)[props.slot], [doc, props.slot]);
+	const graded = useCallback(
+		(p: Project, recipe: ReturnType<typeof media>["recipe"]) =>
+			current ? gradeSlot(p, props.slot, recipe) : withGrade(p, recipe),
+		[current, props.slot],
+	);
+
 	const [grading, loading] = useState(false);
 	const existing = currentFamily(doc);
-	const words = doc.layers.flatMap((l) =>
-		l.content.kind === "text" ? [l.content.text] : [],
-	);
+	const words = doc.layers
+		.filter((l) => l.id !== signatureId)
+		.flatMap((l) => (l.content.kind === "text" ? [l.content.text] : []));
 	if (!existing) words.reverse();
+	const [mark, setMark] = useState(signature(doc));
 	const [title, setTitle] = useState(words[0] ?? "");
 	const [caption, setCaption] = useState(words[1] ?? "");
 	const [all, showAll] = useState(true);
@@ -201,7 +211,7 @@ function Browse(props: Props & { sample: Sample }) {
 		}[]
 	>(() => {
 		if (!info) return [];
-		const base = media(doc).recipe;
+		const base = current?.recipe ?? media(doc).recipe;
 		if (looks) {
 			const presets = info.suggestions.map((s) => s.pack.preset);
 			presets.push(
@@ -231,12 +241,12 @@ function Browse(props: Props & { sample: Sample }) {
 			return [
 				{
 					name: "Original",
-					document: withGrade(doc, { version: 1, geometry: base.geometry }),
+					document: graded(doc, { version: 1, geometry: base.geometry }),
 				},
 				...presets.map((p) => ({
 					name: p.name,
 					preset: p,
-					document: withGrade(doc, previewLook(base, p, 1)),
+					document: graded(doc, previewLook(base, p, 1)),
 				})),
 			];
 		}
@@ -285,6 +295,8 @@ function Browse(props: Props & { sample: Sample }) {
 		];
 	}, [
 		doc,
+		graded,
+		current?.recipe,
 		looks,
 		info,
 		all,
@@ -302,12 +314,21 @@ function Browse(props: Props & { sample: Sample }) {
 	const chosen = variants.find((row) => row.name === choice);
 	const selected = useMemo(() => {
 		if (chosen?.preset && strength !== 1)
-			return withGrade(
+			return graded(
 				doc,
-				previewLook(media(doc).recipe, chosen.preset, strength),
+				previewLook(
+					current?.recipe ?? media(doc).recipe,
+					chosen.preset,
+					strength,
+				),
 			);
-		return chosen?.document;
-	}, [chosen, doc, strength]);
+		if (!chosen?.document || looks) return chosen?.document;
+		try {
+			return signed(chosen.document, mark);
+		} catch {
+			return undefined;
+		}
+	}, [chosen, doc, strength, mark, looks, graded, current?.recipe]);
 	useEffect(() => {
 		preview(selected);
 	}, [preview, selected]);
@@ -478,6 +499,18 @@ function Browse(props: Props & { sample: Sample }) {
 								value={caption}
 								onChangeText={setCaption}
 							/>
+							<Field
+								accessibilityLabel="Signature"
+								placeholder="Signature (optional)"
+								value={mark}
+								onChangeText={setMark}
+								maxLength={24}
+							/>
+							{chosen?.document && !selected && (
+								<Text style={s.note}>
+									Shorten the signature or use Latin letters.
+								</Text>
+							)}
 							{chosen && "error" in chosen && (
 								<Text style={s.note}>{chosen.error}</Text>
 							)}

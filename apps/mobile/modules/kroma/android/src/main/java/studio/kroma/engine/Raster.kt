@@ -282,7 +282,7 @@ private fun text(canvas:Canvas,node:JSONObject,paint:Paint) {
   }
 }
 
-internal fun render(bitmap:Bitmap,spec:JSONObject):Bitmap = timed("render") {
+internal fun render(bitmap:Bitmap,spec:JSONObject,load:((String,Int)->Bitmap)?=null):Bitmap = timed("render") {
   val edge=spec.optInt("edge",800).coerceIn(64,1600)
   val src=scaled(bitmap,edge)
   val recipe=spec.optJSONObject("recipe")
@@ -306,6 +306,7 @@ internal fun render(bitmap:Bitmap,spec:JSONObject):Bitmap = timed("render") {
     canvas.translate(n.getDouble("x").toFloat(),n.getDouble("y").toFloat())
     val width=n.getInt("width").toFloat()
     val height=n.getInt("height").toFloat()
+    if(n.has("rotation")) canvas.rotate(n.getDouble("rotation").toFloat(),width/2,height/2)
     canvas.clipRect(0f,0f,width,height)
     paint.color=Color.parseColor(n.optString("color","#ffffff"))
     paint.alpha=(n.optDouble("opacity",1.0)*255).roundToInt()
@@ -332,11 +333,12 @@ internal fun render(bitmap:Bitmap,spec:JSONObject):Bitmap = timed("render") {
       }
       "photo" -> {
         val params=n.optJSONObject("recipe")
-        val base=transform(src,params?.optJSONObject("geometry"))
+        val input=if(n.has("assetId")) requireNotNull(load)(n.getString("assetId"),edge) else src
+        val base=transform(input,params?.optJSONObject("geometry"))
         val layer=grade(base,params)
-        if (base !== src && base !== layer) base.recycle()
+        if (base !== input && base !== layer) base.recycle()
         canvas.drawBitmap(layer,null,RectF(0f,0f,width,height),paint)
-        if (layer !== src) layer.recycle()
+        if (layer !== input) layer.recycle()
       }
     }
     canvas.restore()

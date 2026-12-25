@@ -1,0 +1,99 @@
+import { test, expect } from "vitest";
+import { fixture } from "./fixture.ts";
+import { chart, testPng } from "./photo-fixture.ts";
+import { stagePhoto } from "../apps/mobile/project.ts";
+import {
+	collage,
+	layouts,
+	gradeSlot,
+	signature,
+	slots,
+	saveCollage,
+	signed,
+} from "../apps/mobile/collage.ts";
+import { frameSpec } from "../apps/mobile/frames.ts";
+import { renderPage } from "../packages/offline/graphics/render.ts";
+import { place } from "../apps/mobile/placement.ts";
+
+test("multi-import is atomic, grades stay with slots, export and undo keep both assets", async ({
+	onTestFinished,
+}) => {
+	const { s, p, close } = await fixture();
+	onTestFinished(close);
+	const input = (red: number) =>
+		stagePhoto(s, testPng(chart(48, 32, () => [red, 0, 255 - red, 255])));
+	const ctrl = new AbortController();
+	ctrl.abort();
+	await expect(
+		saveCollage(s, [await input(12), await input(40)], ctrl.signal),
+	).rejects.toThrow();
+	expect(await p.list()).toHaveLength(0);
+	expect(await s.run((tx) => tx.scan("asset/"))).toHaveLength(0);
+	const signal = new AbortController().signal;
+	const item = await saveCollage(s, [await input(255), await input(0)], signal);
+	const doc = item.document;
+	expect(signature(doc)).toBe("Kyzenn");
+	expect(slots(doc)).toHaveLength(2);
+	expect(frameSpec(doc)?.nodes?.filter((n) => n.kind === "photo")).toHaveLength(
+		2,
+	);
+	const result = await renderPage(
+		s,
+		doc,
+		doc.scene!.pages[0]!.id,
+		undefined,
+		true,
+	);
+	expect([result.width, result.height]).toEqual([1080, 1350]);
+	const pixel = (y: number) =>
+		Array.from(
+			result.data.slice((y * 1080 + 200) * 4, (y * 1080 + 200) * 4 + 4),
+		);
+	expect(pixel(150)).toEqual([255, 0, 0, 255]);
+	expect(pixel(900)).toEqual([0, 0, 255, 255]);
+	const grade = { version: 1 as const, light: { exposure: 1 } };
+	const edited = gradeSlot(doc, 1, grade);
+	expect(slots(edited).map((x) => x.recipe.light?.exposure)).toEqual([
+		undefined,
+		1,
+	]);
+	const synced = gradeSlot(edited, 1, grade, true);
+	expect(slots(synced).map((x) => x.recipe.light?.exposure)).toEqual([1, 1]);
+	const crops = (d: typeof doc) =>
+		d.layers.map(
+			(l) => l.content.kind === "media" && l.content.photo?.geometry,
+		);
+	expect(crops(synced)).toEqual(crops(doc));
+	const next = await saveCollage(s, [await input(0)], signal, item);
+	expect(slots(next.document)).toHaveLength(3);
+	expect(await s.run((tx) => tx.scan("asset/"))).toHaveLength(2);
+	expect(
+		slots((await p.step(item.id, next.revision, "undo")).document),
+	).toHaveLength(2);
+	expect(await s.run((tx) => tx.scan("stage/"))).toHaveLength(0);
+	for (let count = 2; count <= 6; count++)
+		for (const i of layouts.keys())
+			for (let size = 0; size < 4; size++) {
+				const photos = Array.from(
+					{ length: count },
+					(_, i) => slots(edited)[i % 2]!,
+				);
+				const page = collage(
+					doc,
+					photos,
+					i,
+					size,
+					"From here",
+					"A weekend away",
+				);
+				expect(slots(page)).toHaveLength(count);
+				expect(
+					frameSpec(page)?.nodes?.filter((n) => n.kind === "photo"),
+				).toHaveLength(count);
+				expect(signature(signed(page, ""))).toBe("");
+			}
+	const n = doc.scene!.nodes.at(-1)!;
+	const pos = place(n, 1080, 1350, 48, 540 - n.x - n.width / 2 + 4, 0, 8);
+	expect(pos.vertical).toBe(540);
+	expect(place(n, 1080, 1350, 48, -2000, -2000, 8).x).toBe(0);
+});

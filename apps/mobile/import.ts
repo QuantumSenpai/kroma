@@ -1,10 +1,13 @@
+import { saveCollage, slots, type InputPhoto } from "./collage.ts";
+import type { State } from "../../packages/offline/projects.ts";
+import type { ImagePickerAsset } from "expo-image-picker";
 import { File } from "expo-file-system";
 import { launchImageLibraryAsync } from "expo-image-picker";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import { dimensions, maxBytes } from "../../packages/offline/photo/decode.ts";
 import { check } from "../../packages/offline/storage.ts";
 import type { Session } from "../../packages/offline/workspace.ts";
-import { createPhoto, workingPng, photoProject } from "./project.ts";
+import { stagePhoto, workingPng, photoProject, discard } from "./project.ts";
 
 import { engine } from "./native.ts";
 import {
@@ -18,22 +21,59 @@ export async function pickPhoto(
 	session: Session,
 	pending: (uri: string) => void,
 	signal: AbortSignal,
+	item?: State,
 ) {
+	const limit = item ? 6 - Math.max(1, slots(item.document).length) : 6;
+	check(limit > 0, "full collage");
 	const result = await launchImageLibraryAsync({
 		mediaTypes: ["images"],
 		quality: 1,
+		allowsMultipleSelection: limit > 1,
+		selectionLimit: limit,
 	});
 	if (result.canceled || signal.aborted) return;
-	const asset = result.assets[0]!;
-	dimensions(asset.width, asset.height);
-	const file = new File(asset.uri);
-	check(file.size > 0 && file.size <= maxBytes, "encoded budget");
+	check(result.assets.length <= limit, "too many images");
+	const inputs: InputPhoto[] = [];
+	try {
+		for (const asset of result.assets) {
+			active(signal);
+			inputs.push(await prepare(session, asset, pending, signal));
+		}
+	} catch (error) {
+		for (const { asset } of inputs) await discard(session, asset);
+		throw error;
+	}
+	if (item || inputs.length > 1)
+		return saveCollage(session, inputs, signal, item);
+	const { asset, width, height } = inputs[0]!;
+	return photoProject(
+		session,
+		filename(result.assets[0]!),
+		asset,
+		width,
+		height,
+		{ signal },
+	);
+}
+function filename(asset: ImagePickerAsset) {
 	const filename =
 		asset.fileName
 			?.replace(/\.[^.]+$/, "")
 			.trim()
 			.slice(0, 100) || "Untitled";
-	const name = /^\d+$/.test(filename) ? "Untitled" : filename;
+	return /^\d+$/.test(filename) ? "Untitled" : filename;
+}
+async function prepare(
+	session: Session,
+	asset: ImagePickerAsset,
+	pending: (uri: string) => void,
+	signal: AbortSignal,
+) {
+	const file = new File(asset.uri);
+	check(
+		file.size > 0 && file.size <= (engine ? 128 * 1024 * 1024 : maxBytes),
+		"encoded budget",
+	);
 	const direct =
 		asset.mimeType === "image/png" || file.extension.toLowerCase() === ".png";
 	if (engine) {
@@ -47,13 +87,13 @@ export async function pickPhoto(
 
 		try {
 			active(signal);
-			const stored = await engine.store(file.uri, stage.file, direct, session.id);
-			if (!stored) {
-				await removeStage(session, stage);
-				const bytes = await file.bytes();
-				active(signal);
-				return await createPhoto(session, bytes, name, signal);
-			}
+			const stored = await engine.store(
+				file.uri,
+				stage.file,
+				direct,
+				session.id,
+			);
+			check(stored, "unsupported photo");
 			stage.count = Math.ceil(stored.bytes / chunkSize);
 			const info = descriptor.parse({
 				...stored,
@@ -67,21 +107,15 @@ export async function pickPhoto(
 				count: stage.count,
 				info,
 			};
-			return await photoProject(
-				session,
-				name,
-				managed,
-				info.width,
-				info.height,
-				{ signal },
-			);
+			return { asset: managed, width: info.width, height: info.height };
 		} catch (error) {
-			void removeStage(session, stage).catch(() => {});
+			await removeStage(session, stage).catch(() => {});
 			throw error;
 		}
 	}
+	dimensions(asset.width, asset.height);
 	if (direct) {
-		return createPhoto(session, await file.bytes(), name, signal);
+		return stagePhoto(session, await file.bytes(), signal);
 	}
 	const ctx = ImageManipulator.manipulate(file.uri);
 	try {
@@ -92,12 +126,7 @@ export async function pickPhoto(
 			);
 			try {
 				check(png.size <= maxBytes, "encoded budget");
-				return await createPhoto(
-					session,
-					workingPng(await png.bytes()),
-					name,
-					signal,
-				);
+				return await stagePhoto(session, workingPng(await png.bytes()), signal);
 			} finally {
 				if (png.exists) png.delete();
 			}

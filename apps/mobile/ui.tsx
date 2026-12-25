@@ -122,7 +122,7 @@ export function Button({
 						minHeight: kind === "primary" ? 54 : 48,
 						minWidth: 48,
 						borderRadius: 7,
-						paddingHorizontal: only ? 0 : 13,
+						paddingHorizontal: only ? 0 : grow ? 7 : 12,
 						backgroundColor:
 							kind === "primary"
 								? accent
@@ -182,7 +182,7 @@ export function Header({
 	children?: ReactNode;
 }) {
 	return (
-		<View style={styles.bar}>
+		<View style={[styles.bar, { paddingHorizontal: 8, minHeight: 66 }]}>
 			<Button
 				icon={ChevronLeft}
 				only
@@ -197,7 +197,7 @@ export function Header({
 		</View>
 	);
 }
-import {pieces} from "./mark.ts";
+import { pieces } from "./mark.ts";
 export function Mark({
 	size = 30,
 	animated = false,

@@ -51,7 +51,7 @@ export function frameSpec(doc: Project, before = false, draft?: PhotoRecipe) {
 		if (
 			!n ||
 			n.mask ||
-			n.rotation ||
+			(n.rotation && !(n.paint.kind === "layer" && n.paint.type)) ||
 			n.scale ||
 			(n.blend && n.blend !== "normal")
 		)
@@ -68,18 +68,22 @@ export function frameSpec(doc: Project, before = false, draft?: PhotoRecipe) {
 		if (!layer || layer.edits.length) return;
 		box.opacity = (opacity ?? 1) * layer.opacity;
 		if (layer.content.kind === "media") {
-			if (
-				layer.content.assetId !== photo.content.assetId ||
-				!supported(layer.content.photo)
-			)
-				return;
+			if (!supported(layer.content.photo)) return;
 			const current =
 				layer.id === photo.id
 					? recipe
 					: draft
 						? { ...draft, geometry: layer.content.photo?.geometry }
 						: layer.content.photo;
-			nodes.push({ ...box, kind: "photo", recipe: current });
+			nodes.push({
+				...box,
+				kind: "photo",
+				recipe: current,
+				assetId:
+					layer.content.assetId === photo.content.assetId
+						? undefined
+						: layer.content.assetId,
+			});
 		} else {
 			const type = paint.type;
 			if (!type) return;
@@ -104,6 +108,8 @@ export function frameSpec(doc: Project, before = false, draft?: PhotoRecipe) {
 			nodes.push({
 				...box,
 				kind: "text",
+				id: n.id,
+				rotation: n.rotation,
 				color: layer.content.color,
 				scale,
 				glyphs,

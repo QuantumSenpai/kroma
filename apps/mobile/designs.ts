@@ -131,7 +131,7 @@ export function framing(aspect: number, ratio: number, focus: Point, zoom = 1) {
 }
 
 // Convert a crop in displayed coordinates back into the existing source crop.
-function framed(
+export function framed(
 	recipe: PhotoRecipe,
 	aspect: number,
 	frame: ReturnType<typeof framing>,
@@ -282,9 +282,9 @@ export function composePage(
 	function swatches(x: number, y: number, fills: string[]) {
 		const side = 0.034,
 			gap = 0.007;
-		fills.forEach((fill, i) =>
-			rect([x + i * (side + gap), y, side, side], fill),
-		);
+		fills.forEach((fill, i) => {
+			rect([x + i * (side + gap), y, side, side], fill);
+		});
 	}
 	function picture(box: Box, point = focus, zoom = 1) {
 		const n = add(box, { kind: "layer" });
@@ -403,7 +403,7 @@ export function composePage(
 				lineHeight: 0.86,
 				valign: "top",
 			});
-			[0, 1, 2].forEach((i) =>
+			[0, 1, 2].forEach((i) => {
 				picture(
 					[0.055 + 0.302 * i, 0.315, 0.288, hasCaption ? 0.39 : 0.54],
 					{
@@ -414,8 +414,8 @@ export function composePage(
 						y: focus.y,
 					},
 					1 + i * 0.32,
-				),
-			);
+				);
+			});
 			rule(0.055, hasCaption ? 0.735 : 0.89, 0.89, ink);
 			type(caption, [0.055, 0.765, 0.65, 0.18], ink, 0.045, {
 				font: "mono",
@@ -558,7 +558,7 @@ export function composePage(
 				valign: "top",
 			});
 			orbit(0.68, 0.2, 0.27, 0.075, ink, 0.3);
-			[0, 1, 2].forEach((i) =>
+			[0, 1, 2].forEach((i) => {
 				picture(
 					[0.055 + 0.302 * i, 0.3 + i * 0.05, 0.288, 0.42],
 					{
@@ -569,8 +569,8 @@ export function composePage(
 						),
 					},
 					1 + i * 0.45,
-				),
-			);
+				);
+			});
 			rule(0.055, 0.83, 0.89, accent);
 			type(caption, [0.055, 0.89, 0.89, 0.085], ink, 0.035, {
 				font: "mono",

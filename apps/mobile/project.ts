@@ -65,10 +65,9 @@ export function workingPng(bytes: Uint8Array) {
 	return bytes;
 }
 
-export async function createPhoto(
+export async function stagePhoto(
 	session: Session,
 	bytes: Uint8Array,
-	name: string,
 	signal?: AbortSignal,
 ) {
 	const input = decodePhoto(bytes, signal);
@@ -80,21 +79,39 @@ export async function createPhoto(
 		signal,
 	);
 	const sideways = input.orientation >= 5;
-	try {
-		return await photoProject(
-			session,
-			name,
-			asset,
-			sideways ? input.height : input.width,
-			sideways ? input.width : input.height,
-			{ signal },
-		);
-	} catch (error) {
-		await removeStage(session, { ...asset, size: asset.info.bytes }).catch(
-			() => {},
-		);
-		throw error;
+	return {
+		asset,
+		width: sideways ? input.height : input.width,
+		height: sideways ? input.width : input.height,
+	};
+}
+export async function createPhoto(
+	session: Session,
+	bytes: Uint8Array,
+	name: string,
+	signal?: AbortSignal,
+) {
+	const { asset, width, height } = await stagePhoto(session, bytes, signal);
+	return photoProject(session, name, asset, width, height, { signal });
+}
+
+export async function resolvePhoto(
+	tx: import("../../packages/offline/storage.ts").Tx,
+	asset: Asset,
+) {
+	const known = await tx.get("digest/" + asset.info.digest);
+	if (!known) {
+		await publish(tx, asset);
+		return asset.id;
 	}
+	const prior = await read<Asset>(tx, "asset/" + known);
+	check(prior?.info.digest === asset.info.digest, "missing descriptor");
+	return prior.id;
+}
+export function discard(session: Session, asset: Asset) {
+	return removeStage(session, { ...asset, size: asset.info.bytes }).catch(
+		() => {},
+	);
 }
 export async function photoProject(
 	session: Session,
@@ -104,55 +121,48 @@ export async function photoProject(
 	height: number,
 	{ signal }: { signal?: AbortSignal },
 ) {
-	const state = newState(session.uuid(), {
-		schemaVersion: 1,
-		name,
-		kind: "photo",
-		export: {
-			schemaVersion: 1,
-			width,
-			height,
-			format: "png",
-			range: "SDR",
-			metadata: "strip",
-		},
-		canvas: {
-			width,
-			height,
-			colour: "srgb",
-		},
-		layers: [
-			{
+	let keep = false;
+	try {
+		const saved = await session.run(async (tx, w) => {
+			check(!signal?.aborted, "cancelled");
+			const assetId = await resolvePhoto(tx, asset);
+			const state = newState(session.uuid(), {
 				schemaVersion: 1,
-				id: session.uuid(),
-				opacity: 1,
-				edits: [],
-				content: { kind: "media", assetId: asset.id },
-			},
-		],
-	});
-	let duplicate = false;
-	const saved = await session.run(async (tx, w) => {
-		check(!signal?.aborted, "cancelled");
+				name,
+				kind: "photo",
+				export: {
+					schemaVersion: 1,
+					width,
+					height,
+					format: "png",
+					range: "SDR",
+					metadata: "strip",
+				},
+				canvas: {
+					width,
+					height,
+					colour: "srgb",
+				},
+				layers: [
+					{
+						schemaVersion: 1,
+						id: session.uuid(),
+						opacity: 1,
+						edits: [],
+						content: { kind: "media", assetId },
+					},
+				],
+			});
 
-		const known = await tx.get("digest/" + asset.info.digest);
-		if (known) {
-			const prior = await read<Asset>(tx, "asset/" + known);
-			check(prior?.info.digest === asset.info.digest, "missing descriptor");
-			const content = state.document.layers[0]!.content;
-			check(content.kind === "media", "missing media");
-			content.assetId = prior.id;
-			duplicate = true;
-		} else await publish(tx, asset);
-		await save(tx, w, state, session.uuid);
-		check(!signal?.aborted, "cancelled");
-		return state;
-	});
-	if (duplicate)
-		await removeStage(session, { ...asset, size: asset.info.bytes }).catch(
-			() => {},
-		);
-	return saved;
+			await save(tx, w, state, session.uuid);
+			check(!signal?.aborted, "cancelled");
+			return { state, assetId };
+		});
+		keep = saved.assetId === asset.id;
+		return saved.state;
+	} finally {
+		if (!keep) await discard(session, asset);
+	}
 }
 export function media(doc: Project) {
 	const layer = doc.layers.find((l) => l.content.kind === "media");

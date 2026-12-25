@@ -183,7 +183,7 @@ export function ExportScreen({
 				)}
 			</View>
 			<ScrollView
-				style={{ flexGrow: 0, maxHeight: "66%" }}
+				style={{ flexGrow: 0, maxHeight: "48%" }}
 				contentContainerStyle={{ paddingVertical: 14, gap: 14 }}
 			>
 				{story ? (
@@ -294,10 +294,11 @@ export function ExportScreen({
 						</View>
 					</Reveal>
 				)}
+			</ScrollView>
+			<View style={[s.row, { paddingVertical: 10 }]}>
 				<Button
-					label={
-						busy ? "Preparing…" : story ? "Save Story image" : "Save to Gallery"
-					}
+					grow
+					label={busy ? "Preparing…" : saved ? "Save again" : "Save to Gallery"}
 					disabled={busy}
 					kind="primary"
 					icon={Download}
@@ -305,13 +306,14 @@ export function ExportScreen({
 				/>
 				{sharing && (
 					<Button
+						only
 						label="Share image"
 						icon={Share2}
 						disabled={busy}
 						onPress={() => deliver("share")}
 					/>
 				)}
-			</ScrollView>
+			</View>
 		</View>
 	);
 }

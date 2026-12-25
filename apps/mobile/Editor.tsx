@@ -1,3 +1,7 @@
+import { pickPhoto } from "./import.ts";
+import { slots, gradeSlot } from "./collage.ts";
+import { Layouts } from "./Layouts.tsx";
+import { DragText, Lettering } from "./Lettering.tsx";
 import { ExportScreen } from "./ExportScreen.tsx";
 import {
 	useEffect,
@@ -17,6 +21,7 @@ import {
 	View,
 } from "react-native";
 import {
+	Type,
 	Blend,
 	Copy,
 	Crop as CropIcon,
@@ -53,6 +58,7 @@ const tools = [
 	["Crop", CropIcon],
 	["Looks", Blend],
 	["Design", PanelsTopLeft],
+	["Text", Type],
 	["Project", Ellipsis],
 ] as const;
 type Tool = (typeof tools)[number][0];
@@ -94,7 +100,7 @@ export function Editor({
 		}
 	}
 	const [backPending, queueBack] = useState(false);
-	const [exportPending, queueExport] = useState(false);
+
 	const [busy, setBusy] = useState(false);
 	const [before, setBefore] = useState(false);
 	const [stack, setStack] = useState<{
@@ -104,12 +110,17 @@ export function Editor({
 	}>();
 	const [name, setName] = useState(item.document.name);
 	const [tool, select] = useState<Tool>(startDesign ? "Design" : "Adjust");
+	const [photoIndex, choosePhoto] = useState(0);
+	const [textId, chooseText] = useState("");
 	const [proposal, show] = useState<Project>();
 	const [expanded, expand] = useState(false);
 	function switchTo(t: Tool) {
 		setBefore(false);
 		preview(undefined);
-		if (t !== tool) show(undefined);
+		if (t !== tool) {
+			show(undefined);
+			chooseText("");
+		}
 		select(t);
 		expand(false);
 	}
@@ -145,13 +156,7 @@ export function Editor({
 	useEffect(() => {
 		if (backPending && !busy) {
 			queueBack(false);
-			queueExport(false);
 			back();
-			return;
-		}
-		if (exportPending && !busy) {
-			queueExport(false);
-			setExporting(true);
 			return;
 		}
 		const sub = BackHandler.addEventListener("hardwareBackPress", () => {
@@ -170,11 +175,10 @@ export function Editor({
 				change(result);
 			}
 		} catch {
-			queueExport(false);
 			Alert.alert(
 				"Could not save that change",
 				tool === "Design"
-					? "Try shorter text with simple letters and numbers."
+					? "Check the selected photos and free space, or use shorter text. Your saved version is safe."
 					: "Check the photo and available space. Your last saved version is safe.",
 			);
 		} finally {
@@ -251,9 +255,50 @@ export function Editor({
 				<Button label="History" onPress={openHistory} />
 			</View>
 		);
-	const photo = media(doc);
+	const photos = slots(doc);
+	const slot = photos[photoIndex] ? photoIndex : 0;
+	const photo = photos[slot] ?? media(doc);
+	const page = proposal ?? doc;
+	const activeText =
+		page.layers.find((l) => l.id === textId && l.content.kind === "text")?.id ??
+		page.layers.find((l) => l.content.kind === "text")?.id ??
+		"";
+	function commit(document: Project) {
+		run(async () => {
+			const next = await projects.update(id, revision, document);
+			switchTo("Adjust");
+			return next;
+		});
+	}
+	function append() {
+		const open = () =>
+			run(async () => {
+				const next = await pickPhoto(
+					session,
+					() => {},
+					new AbortController().signal,
+					item,
+				);
+				if (next) switchTo("Design");
+				return next;
+			});
+		if (doc.scene)
+			Alert.alert(
+				"Reflow as a collage?",
+				"Photos keep their grades. Layout and text positions will reset. Undo restores this version.",
+				[{ text: "Cancel" }, { text: "Add photos", onPress: open }],
+			);
+		else open();
+	}
+
 	function adjust(recipe: PhotoRecipe) {
-		run(() => projects.update(id, revision, withGrade(doc, recipe)));
+		run(() =>
+			projects.update(
+				id,
+				revision,
+				photos.length ? gradeSlot(doc, slot, recipe) : withGrade(doc, recipe),
+			),
+		);
 	}
 	function remove() {
 		Alert.alert("Move to trash?", "Restore this project anytime in Settings.", [
@@ -271,7 +316,7 @@ export function Editor({
 	return (
 		<KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
 			<View style={{ flex: 1 }}>
-				<Header name={doc.name} back={() => (busy ? queueBack(true) : close())}>
+				<Header name={doc.name} back={back}>
 					<Button
 						only
 						label="History"
@@ -281,17 +326,17 @@ export function Editor({
 						onPress={openHistory}
 					/>
 					<Button
+						kind="primary"
 						label="Export"
+						disabled={busy}
 						icon={Download}
 						onPress={() =>
-							busy
-								? queueExport(true)
-								: proposal || draft.current
-									? Alert.alert(
-											"Apply your preview first",
-											"Choose Apply or Cancel before exporting.",
-										)
-									: setExporting(true)
+							proposal || draft.current
+								? Alert.alert(
+										"Apply your preview first",
+										"Choose Apply or Cancel before exporting.",
+									)
+								: setExporting(true)
 						}
 					/>
 				</Header>
@@ -301,8 +346,13 @@ export function Editor({
 						item={proposal ? { ...item, document: proposal } : item}
 						guides={!!proposal && tool === "Design"}
 						before={before}
+						slot={slot}
+						floating={tool === "Text" && !before ? activeText : undefined}
 						draftRef={surface}
 					/>
+					{tool === "Text" && !before && (
+						<DragText doc={page} id={activeText} change={show} />
+					)}
 				</View>
 				<View style={[s.bar, { paddingHorizontal: 10 }]}>
 					<Button
@@ -323,7 +373,9 @@ export function Editor({
 							label="Undo"
 							icon={Undo2}
 							kind="quiet"
-							disabled={busy || stack?.item !== item || !stack.undo}
+							disabled={
+								busy || !!proposal || stack?.item !== item || !stack.undo
+							}
 							onPress={() => run(() => projects.step(id, revision, "undo"))}
 						/>
 						<Button
@@ -331,7 +383,9 @@ export function Editor({
 							label="Redo"
 							icon={Redo2}
 							kind="quiet"
-							disabled={busy || stack?.item !== item || !stack.redo}
+							disabled={
+								busy || !!proposal || stack?.item !== item || !stack.redo
+							}
 							onPress={() => run(() => projects.step(id, revision, "redo"))}
 						/>
 					</View>
@@ -341,24 +395,79 @@ export function Editor({
 					key={tool}
 					style={{
 						maxHeight:
-							tool === "Design" || tool === "Looks"
+							tool === "Design" || tool === "Looks" || tool === "Text"
 								? expanded
 									? "74%"
-									: 316
+									: "43%"
 								: tool === "Project"
 									? 215
-									: 134,
+									: photos.length
+										? 194
+										: 144,
 						flexGrow: 0,
 						backgroundColor: panel,
 					}}
 					keyboardShouldPersistTaps="handled"
 					contentContainerStyle={{ paddingHorizontal: 14, paddingVertical: 10 }}
 				>
+					{tool === "Text" && (
+						<Lettering
+							key={activeText + revision}
+							doc={page}
+							id={activeText}
+							change={show}
+							select={chooseText}
+							save={() => commit(page)}
+							cancel={() => switchTo("Adjust")}
+						/>
+					)}
+					{photos.length > 0 && (tool === "Adjust" || tool === "Looks") && (
+						<ScrollView
+							horizontal
+							showsHorizontalScrollIndicator={false}
+							style={{ marginBottom: 6 }}
+						>
+							{photos.map((_, i) => (
+								<Button
+									key={doc.layers[i]!.id}
+									label={"Photo " + (i + 1)}
+									selected={i === slot}
+									onPress={() => {
+										preview();
+										show(undefined);
+										choosePhoto(i);
+										setBefore(false);
+									}}
+								/>
+							))}
+							<Button
+								label="Apply to all"
+								disabled={!!proposal}
+								onPress={() =>
+									run(() =>
+										projects.update(
+											id,
+											revision,
+											gradeSlot(doc, slot, photo.recipe, true),
+										),
+									)
+								}
+							/>
+						</ScrollView>
+					)}
+					{tool === "Design" && photos.length < 6 && (
+						<Button label="Add photos" onPress={append} />
+					)}
 					{tool === "Adjust" && (
-						<Adjust preview={preview} recipe={photo.recipe} apply={adjust} />
+						<Adjust
+							key={slot}
+							preview={preview}
+							recipe={photo.recipe}
+							apply={adjust}
+						/>
 					)}
 					{tool === "Crop" &&
-						(currentFamily(doc) ? (
+						(currentFamily(doc) || photos.length ? (
 							<Button
 								label="Frame photo in Design"
 								onPress={() => switchTo("Design")}
@@ -366,9 +475,20 @@ export function Editor({
 						) : (
 							<Crop recipe={photo.recipe} apply={adjust} />
 						))}
-					{(tool === "Looks" || tool === "Design") && (
+					{tool === "Design" && photos.length > 0 && (
+						<Layouts
+							key={revision}
+							session={session}
+							item={item}
+							preview={show}
+							apply={commit}
+							cancel={() => switchTo("Adjust")}
+						/>
+					)}
+					{(tool === "Looks" || (tool === "Design" && !photos.length)) && (
 						<Gallery
-							key={id + revision + tool}
+							slot={slot}
+							key={id + revision + tool + slot}
 							session={session}
 							item={item}
 							preview={show}
@@ -376,13 +496,7 @@ export function Editor({
 							expand={expand}
 							looks={tool === "Looks"}
 							cancel={() => switchTo("Adjust")}
-							apply={(document) =>
-								run(async () => {
-									const next = await projects.update(id, revision, document);
-									switchTo("Adjust");
-									return next;
-								})
-							}
+							apply={commit}
 						/>
 					)}
 					{tool === "Project" && (
@@ -448,7 +562,7 @@ export function Editor({
 								})}
 							>
 								<Icon color={color} size={21} strokeWidth={1.7} />
-								<Text style={[s.body, { color, fontSize: 12 }]}>{label}</Text>
+								<Text style={[s.body, { color, fontSize: 11 }]}>{label}</Text>
 							</Pressable>
 						);
 					})}

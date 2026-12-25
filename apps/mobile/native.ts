@@ -73,9 +73,12 @@ import type { State } from "../../packages/offline/projects.ts";
 
 export type Sample = Raster & { sourceAspect?: number };
 const analysis = new WeakMap<Session, Map<string, Promise<Sample>>>();
-export function samplePhoto(session: Session, item: State) {
+export function samplePhoto(session: Session, item: State, slot = 0) {
 	session.valid();
-	const photo = media(item.document);
+	const photo = media({
+		...item.document,
+		layers: item.document.layers.slice(slot),
+	});
 	const key = photo.assetId + JSON.stringify(photo.recipe);
 	let cache = analysis.get(session);
 	if (!cache) {

@@ -81,3 +81,5 @@ Limit cloud build inputs to reviewed mobile and shared sources, public artwork a
 R1 recovery · Keep scratch copies isolated and preserve digest verification and session eviction during optimization.
 
 07J visual · Reference images and unverified photography stay in isolated temporary QA storage only. Exclude from source and distribution.
+
+07J studio editing · Only decode bounded local picker inputs. Downsample oversized photos into working copies. Never overwrite originals. Publish staged assets and revisions together, clean failed batches. Keep watermark content visible and removable before export.

@@ -17,6 +17,7 @@ import { encodePng } from "../../packages/offline/encode-png.ts";
 import type { Session } from "../../packages/offline/workspace.ts";
 import { Projects, type State } from "../../packages/offline/projects.ts";
 import { frameSpec } from "./frames.ts";
+import { gradeSlot, slots } from "./collage.ts";
 import { pixels } from "./project.ts";
 import { accent, styles as s } from "./ui.tsx";
 
@@ -27,6 +28,8 @@ type Props = {
 	session: Session;
 	item: State | { id: string; revision: number };
 	before?: boolean;
+	slot?: number;
+	floating?: string;
 	small?: boolean;
 	contain?: boolean;
 	guides?: boolean;
@@ -60,19 +63,25 @@ function Frame(props: Props) {
 		};
 	}, [session, item]);
 	const state = "document" in item ? item : resolved;
-	const assetId = state?.document.layers.find(
-		(l) => l.content.kind === "media",
-	)?.content;
-	const id = assetId?.kind === "media" ? assetId.assetId : undefined;
-	const [source, setSource] =
-		useState<Awaited<ReturnType<typeof sourceSpec>>>();
+	const photos = state ? slots(state.document) : [];
+	const ids = photos.length
+		? photos.map((p) => p.assetId)
+		: (state?.document.layers.flatMap((l) =>
+				l.content.kind === "media" ? [l.content.assetId] : [],
+			) ?? []);
+	const id = ids[before ? (props.slot ?? 0) : 0] ?? ids[0];
+	const keys = [...new Set(ids)].join(",");
+	const [sources, setSources] = useState<
+		Record<string, Awaited<ReturnType<typeof sourceSpec>>>
+	>({});
 	useEffect(() => {
-		if (!id || !Surface) return;
+		if (!keys || !Surface) return;
 		fail(false);
 		let live = true;
-		sourceSpec(session, id)
-			.then((value) => {
-				if (live) setSource(value);
+		Promise.all(keys.split(",").map((key) => sourceSpec(session, key)))
+			.then((rows) => {
+				if (live)
+					setSources(Object.fromEntries(rows.map((row) => [row.assetId, row])));
 			})
 			.catch(() => {
 				if (live) fail(true);
@@ -80,7 +89,8 @@ function Frame(props: Props) {
 		return () => {
 			live = false;
 		};
-	}, [id, session]);
+	}, [keys, session]);
+	const source = id ? sources[id] : undefined;
 	const [frame, setFrame] = useState({ width: 0, height: 0 });
 	useImperativeHandle(props.draftRef, () => (next) => {
 		if (
@@ -98,14 +108,24 @@ function Frame(props: Props) {
 	});
 	if (failed) return <Text style={s.note}>Preview unavailable</Text>;
 	if (!state) return <ActivityIndicator color={accent} />;
-	const spec = frameSpec(state.document, before, draft);
-	if (!Surface || !id || !spec) return <Reference {...props} item={state} />;
+	const doc =
+		draft && photos.length
+			? gradeSlot(state.document, props.slot ?? 0, draft)
+			: state.document;
+	const spec = frameSpec(doc, before, photos.length ? undefined : draft);
+	if (!Surface || !id || !spec)
+		return (
+			<Reference
+				{...props}
+				item={doc === state.document ? state : { ...state, document: doc }}
+			/>
+		);
 	return (
 		<View
 			style={{ flex: 1, alignItems: "center", justifyContent: "center" }}
 			onLayout={cropRatio ? (e) => setFrame(e.nativeEvent.layout) : undefined}
 		>
-			{source && source.assetId === id ? (
+			{source && ids.every((k) => sources[k]) ? (
 				<Surface
 					ref={surface}
 					key={id}
@@ -119,10 +139,16 @@ function Frame(props: Props) {
 					}
 					spec={JSON.stringify({
 						...source,
+						sources: ids.length > 1 ? sources : undefined,
 						...spec,
+						nodes: props.floating
+							? spec.nodes?.filter(
+									(n) => !("id" in n && n.id === props.floating),
+								)
+							: spec.nodes,
 						revision: state.revision,
 						small,
-						edge: small ? (props.contain ? 420 : 220) : draft ? 480 : 800,
+						edge: small ? (props.contain ? 420 : 220) : draft ? 720 : 800,
 						guides: props.guides
 							? state.document.scene?.pages[0]?.safe
 							: undefined,
@@ -147,6 +173,8 @@ function Reference({
 	session: Session;
 	item: State | { id: string; revision: number };
 	before?: boolean;
+	slot?: number;
+	floating?: string;
 	small?: boolean;
 	cropRatio?: number;
 }) {

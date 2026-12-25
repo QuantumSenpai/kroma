@@ -52,7 +52,7 @@ private fun input(app: AppContext, uri: String): File = timed("source") {
   val u = Uri.parse(uri)
   require(u.scheme == "file")
   val file = File(requireNotNull(u.path)).canonicalFile
-  require(file.path.startsWith(app.cacheDirectory.canonicalPath + "/") && file.length() in 1L..LIMIT.toLong())
+  require(file.path.startsWith(app.cacheDirectory.canonicalPath + "/") && file.length() in 1L..(128L * 1024 * 1024))
   file
 }
 
@@ -61,13 +61,13 @@ private fun decode(source: ImageDecoder.Source, edge: Int): Bitmap = timed("deco
     timed("bounds") {
       val w = info.size.width
       val h = info.size.height
-      require(w in 1..8192 && h in 1..8192 && w * h <= 12000000)
-      require(info.mimeType in listOf("image/png", "image/jpeg", "image/webp") && !info.isAnimated)
+      require(w in 1..32768 && h in 1..32768 && w.toLong()*h <= 210000000L)
+      require(info.mimeType in listOf("image/png", "image/jpeg", "image/webp", "image/heif", "image/heic", "image/avif", "image/bmp", "image/gif") && !info.isAnimated)
       decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
       decoder.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB))
-      if (max(w, h) > edge) {
-        val scale = edge.toFloat() / max(w, h)
-        decoder.setTargetSize(max(1, (w * scale).roundToInt()), max(1, (h * scale).roundToInt()))
+      val scale = min(edge.toDouble()/max(w,h), sqrt(12000000.0/(w.toLong()*h)))
+      if (scale < 1) {
+        decoder.setTargetSize(max(1,(w*scale).toInt()),max(1,(h*scale).toInt()))
       }
     }
   }
@@ -131,8 +131,8 @@ private object Frames {
   @Synchronized fun retain(version: Int, key: String, image: Bitmap) {
     if (version == epoch) cache.put(key, image)
   }
-  fun load(app: AppContext, spec: JSONObject): Bitmap {
-    val edge = spec.optInt("edge",800).coerceIn(96,1600)
+  fun load(app: AppContext, spec: JSONObject, requested: Int = spec.optInt("edge",800)): Bitmap {
+    val edge = requested.coerceIn(96,1600)
     val key = spec.getString("key") + "/" + edge
     val epochAtStart = epoch
     cache.get(key)?.let { return it }
@@ -197,7 +197,13 @@ class KromaModule : Module() {
       val preview = if (Frames.cache.get("$uri/800") == null) {
         scaled(full, 800).let { if (it === full) it.copy(Bitmap.Config.ARGB_8888, false) else it }
       } else null
-      val scratch = if (direct) null else File.createTempFile("kroma-import-", ".png", appContext.cacheDirectory)
+      // Preserve compatible PNGs only when no resize or orientation normalization was needed.
+      val original = if (direct && source.length() <= LIMIT) runCatching {
+        val data = source.readBytes()
+        val header = ByteBuffer.wrap(data)
+        if (header.getInt(16)==w && header.getInt(20)==h) png(data,false) else null
+      }.getOrNull() else null
+      val scratch = if (original != null) null else File.createTempFile("kroma-import-", ".png", appContext.cacheDirectory)
       val bytes = try {
         timed("normalize") {
           if (scratch != null) {
@@ -211,9 +217,10 @@ class KromaModule : Module() {
             }
           }
           full.recycle()
-          val normalized = scratch ?: source
-          require(normalized.length() in 1L..LIMIT.toLong())
-          png(normalized.readBytes(), !direct)
+          original ?: requireNotNull(scratch).let {
+            require(it.length() in 1L..LIMIT.toLong())
+            png(it.readBytes(), true)
+          }
         }
       } finally {
         if (!full.isRecycled) full.recycle()
@@ -286,13 +293,13 @@ class KromaView(context: Context, app: AppContext) : ExpoView(context, app) {
     if (expected != revision || base.has("nodes")) return
     if (value.isEmpty()) return enqueue(base)
     val spec = JSONObject(base, base.keys().asSequence().toList().toTypedArray())
-    enqueue(spec.put("recipe", JSONObject(value)).put("edge", 480))
+    enqueue(spec.put("recipe", JSONObject(value)).put("edge", 720))
   }
   // Keep the first frame and drag cheap. Refine only the latest idle preview.
   private val refine = Runnable {
     val base = settled ?: return@Runnable
     if (latest !== base || !isAttachedToWindow || base.optInt("edge") != 800) return@Runnable
-    val target = max(width, height).coerceIn(800, 1600)
+    val target = (max(width, height)*1.2f).roundToInt().coerceIn(800, 1600)
     if (target > 800) {
       val sharp = JSONObject(base, base.keys().asSequence().toList().toTypedArray())
       enqueue(sharp.put("edge", target))
@@ -300,11 +307,6 @@ class KromaView(context: Context, app: AppContext) : ExpoView(context, app) {
   }
   private fun enqueue(spec: JSONObject) {
     main.removeCallbacks(refine)
-    if (spec.optInt("edge") == 480) {
-      val recipe = spec.optJSONObject("recipe")
-      if (spec.has("nodes") || recipe?.has("colour")==true || recipe?.has("detail")==true ||
-          (recipe?.optJSONObject("light")?.optDouble("contrast",0.0) ?: 0.0) != 0.0) spec.put("edge",360)
-    }
     val next = spec.optInt("revision",-1)
     if (next != revision || spec.optString("key") != latest?.optString("key")) generation++
     revision = next
@@ -316,7 +318,7 @@ class KromaView(context: Context, app: AppContext) : ExpoView(context, app) {
     val base = settled ?: return
     val edge = latest?.optInt("edge") ?: return
     // Expanding the editor can change the target without changing the recipe.
-    if (base.optInt("edge") == 800 && edge >= 800 && max(w,h).coerceAtMost(1600) > edge && !active) {
+    if (!base.optBoolean("overlay") && base.optInt("edge") == 800 && edge >= 800 && max(w,h).coerceAtMost(1600) > edge ) {
       latest = base
       main.removeCallbacks(refine)
       main.postDelayed(refine, 120)
@@ -341,13 +343,20 @@ class KromaView(context: Context, app: AppContext) : ExpoView(context, app) {
         return@execute
       }
       val image = try {
-        val source = Frames.load(appContext,spec)
-        if (version == generation && spec === latest) render(source,spec) else null
+        val count = spec.optJSONObject("sources")?.length() ?: 1
+        // Keep six square working decodes inside the existing 20 MiB cache.
+        val edge = spec.optInt("edge",800)
+        val sample = if (count > 1 && edge >= 720) min(max(800,edge),sqrt(5000000.0/count).toInt()) else edge
+        val source = if(spec.optBoolean("overlay")) Bitmap.createBitmap(1,1,Bitmap.Config.ARGB_8888) else Frames.load(appContext,spec,sample)
+        if (version == generation && spec === latest) render(source,spec) { id,_ ->
+          val asset=spec.getJSONObject("sources").getJSONObject(id)
+          Frames.load(appContext,asset,sample)
+        } else null
       } catch (_: Exception) { null }
       main.post {
         active = false
         // Drop superseded queued values. Never starve a drag whose render lasts longer than one input interval.
-        val sameDrag = !spec.optBoolean("small") && spec.optInt("edge") in 360..480 && latest?.optInt("edge")==spec.optInt("edge")
+        val sameDrag = !spec.optBoolean("small") && spec.optInt("edge") == 720 && latest?.optInt("edge")==spec.optInt("edge")
         if(version == generation && isAttachedToWindow && (spec === latest || sameDrag)) {
           if(image != null) {
             frame = image
@@ -355,7 +364,8 @@ class KromaView(context: Context, app: AppContext) : ExpoView(context, app) {
             guides = spec.optInt("guides")
 
             invalidate()
-            if (spec === settled && spec.optInt("edge") == 800) main.postDelayed(refine, 120)
+            if (!spec.optBoolean("overlay") && spec === settled && spec.optInt("edge") == 800) main.postDelayed(refine, 80)
+            else if (!spec.optBoolean("overlay") && spec === latest && spec.optInt("edge") > 800 && max(width,height).coerceAtMost(1600)>spec.optInt("edge")) { latest=settled; main.postDelayed(refine,80) }
           } else if(spec === latest && spec.optInt("edge") <= 800) onFailure(emptyMap<String,Any>())
         }
         if(spec !== latest || version != generation) schedule()

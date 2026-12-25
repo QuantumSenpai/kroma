@@ -1,5 +1,25 @@
 # Kroma · session recovery
 
+2026-12-25T19:47:39Z · 07J editing · Personal 0.1.3 (4) preflight passed. 88 archive files, 58 tests, docs and typecheck. Next push reviewed changes and submit once. If interrupted check build:list for code 4 before acting. User monitors.
+
+2026-12-25T19:46:52Z · 07J editing · Publication authorized. Remote main c29262f, personal Free Android 3 of 15, latest 0.1.2 code 3 finished. Plan README without APK link, version 0.1.3 code 4, archive and scoped checks then push main and queue one preview without waiting. Next edit README and app.json.
+
+2026-12-25T19:41:52Z · 07J STOP · main c29262f, preserved publication note. [Studio verification](verification/07-studio.md) records local Android changes, signature font and generated schema, checks, APK and remaining risks. 58 tests, typecheck, scoped lint errors gate, offline ARM64 build, emulator checks and Gallery readback passed. AVD stopped. No migration, jobs, commit, push or EAS. Personal build predates these changes. Next safe action is git status -sb on resume. Await separate release authorization and OPPO checks.
+
+2026-12-25T19:39:19Z · 07J editing · Offline final ARM64 package built. Six photos reopened, Filmstrip and headline drag plus 5 degree rotation verified. Gallery save in flight on AVD 5584. Next update generated scene schema and include regression test in offline command.
+
+2026-12-25T19:37:52Z · 07J editing · Offline build 2 passed, fixed drag tested with 5 degree signature edit, existing project expanded from two to six photos. Reviewed 12 local photo examples, differentiated strip layouts and added crop-retention ranking. Next final build and QA.
+
+2026-12-25T19:34:02Z · 07J editing · Offline build 1 passed. AVD 5584 read-only, 24MP JPEG and PNG imported, second exposure and Gallery save verified. Drag release lost motion, corrected responder lifetime and separated text overlay. 26 tests passed. Next rebuild locally and retest drag.
+
+2026-12-25T19:29:59Z · 07J editing · Import, native multi-source preview, text and export wired. Initial typecheck passed. Next offline packageRelease in isolated kroma-r native tree, tests and disposable AVD. No cloud build.
+
+2026-12-25T19:26:11Z · 07J editing · Yellowtail Apache 2.0 atlas added, original masks and metrics verified unchanged. Collage scene builder in progress. Next integrate transactional import and preview.
+
+2026-12-25T19:24:38Z · 07J studio editing · main c29262f, only prior local publication note. Plan bounded import and atomic 2–6 photo projects, count-aware templates, separate and linked grading, native refinement, movable snapping text, Kyzenn signature and pinned export. Verify layouts, history, limits, Android build and isolated emulator. No publishing, backend or migration. Next check signature font and stage helpers.
+
+2026-12-25T18:58:42Z · 07J STOP · main c29262f pushed. One Free personal Android preview 0.1.2 (3) submitted with existing remote keystore and --no-wait. [Monitor build](https://expo.dev/accounts/kyzenn/projects/kroma-android/builds/1ce8a61f-6082-49f7-886f-cbc4fd334d48). No retry. User monitors completion. No local job, migration or Phase 08. Next only on request verify resulting APK signature before OPPO upgrade.
+
 2026-12-25T18:57:45Z · 07J preview preflight passed · Version 0.1.2 (3), 83 archive files verified after removing unsupported inspect flag, typecheck and 10 tests passed. Remote main matches 15dac3c. No build submitted at this checkpoint. Next review staged diff, push main and launch one preview. On interruption check personal EAS Android build:list for code 3 before any action. Do not duplicate. User monitors completion.
 
 2026-12-25T18:57:05Z · 07J publication · User authorized main commit and push and one free personal internal Android build. Personal project matched, remote codes 1 and 2 finished, Free Android 2/15 used. Plan 0.1.2 (3), unchanged signing, verify archive, tests, docs and staged files, push then queue once without waiting. No migration. Next inspect preview archive.
