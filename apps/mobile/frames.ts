@@ -119,6 +119,40 @@ export function frameSpec(doc: Project, before = false, draft?: PhotoRecipe) {
 	return { width: doc.canvas.width, height: doc.canvas.height, nodes };
 }
 
+// Native scene save uses the same validated node subset as the live preview.
+export function sceneExportSpec(input: Project) {
+	const doc = ProjectDocument.parse(input);
+	const canvas = doc.canvas;
+	if (!doc.scene || !canvas || canvas.colour !== "srgb") return;
+	const spec = frameSpec(doc);
+	const primary = doc.layers.find((l) => l.content.kind === "media");
+	if (
+		!spec ||
+		!("nodes" in spec) ||
+		!spec.nodes ||
+		!primary ||
+		primary.content.kind !== "media"
+	)
+		return;
+	const nodes = spec.nodes;
+	const assets = [
+		...new Set([
+			primary.content.assetId,
+			...nodes.flatMap((n) => {
+				const assetId = "assetId" in n ? n.assetId : undefined;
+				return typeof assetId === "string" ? [assetId] : [];
+			}),
+		]),
+	];
+	return {
+		width: spec.width,
+		height: spec.height,
+		nodes,
+		assetId: primary.content.assetId,
+		assets,
+	};
+}
+
 export function exportSpec(input: Project) {
 	const doc = ProjectDocument.parse(input);
 	const layer = doc.layers[0];

@@ -2,7 +2,7 @@ import { Directory, File, Paths } from "expo-file-system";
 import { Asset as GalleryAsset } from "expo-media-library";
 import { active } from "../../packages/offline/storage.ts";
 import { galleryName } from "./stage.ts";
-import { exportSpec } from "./frames.ts";
+import { exportSpec, sceneExportSpec } from "./frames.ts";
 import type { Format } from "./project.ts";
 import { requireNativeView, requireOptionalNativeModule } from "expo";
 import { Platform, type ViewProps } from "react-native";
@@ -22,6 +22,7 @@ export const engine =
 		? requireOptionalNativeModule<{
 				clear(): void;
 				exportPhoto(spec: string, id: string, name: string): Promise<boolean>;
+				exportScene(spec: string, id: string, name: string): Promise<boolean>;
 				cancelExport(id: string): void;
 				atlas(hex: string): void;
 				sample(
@@ -132,10 +133,20 @@ export async function saveFullPhoto(
 ) {
 	const worker = engine;
 	if (!worker) return false;
-	const spec = exportSpec(item.document);
+	const spec = item.document.scene
+		? sceneExportSpec(item.document)
+		: exportSpec(item.document);
 	if (!spec) return false;
 	const source = await sourceSpec(session, spec.assetId);
 	active(signal);
+	const sources: Record<string, typeof source> = { [spec.assetId]: source };
+	if ("assets" in spec) {
+		for (const assetId of spec.assets) {
+			if (assetId === spec.assetId) continue;
+			sources[assetId] = await sourceSpec(session, assetId);
+			active(signal);
+		}
+	}
 	const id = session.uuid();
 	const name = galleryName(format === "jpeg" ? "jpg" : format, id, title);
 	const dir = new Directory(Paths.cache, "kroma-gallery-" + id);
@@ -143,11 +154,17 @@ export async function saveFullPhoto(
 	dir.create();
 	signal.addEventListener("abort", abort);
 	try {
-		const rendered = await worker.exportPhoto(
-			JSON.stringify({ ...source, ...spec, targetWidth, targetHeight }),
-			id,
-			name,
-		);
+		const value = JSON.stringify({
+			...source,
+			...spec,
+			sources,
+			targetWidth,
+			targetHeight,
+		});
+		const rendered =
+			"nodes" in spec
+				? await worker.exportScene(value, id, name)
+				: await worker.exportPhoto(value, id, name);
 		active(signal);
 		session.valid();
 		if (!rendered) return false;

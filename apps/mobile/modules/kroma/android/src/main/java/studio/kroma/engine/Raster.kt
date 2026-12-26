@@ -228,7 +228,7 @@ internal fun colors(recipe:JSONObject?, exact:Boolean, height:Int): ((IntArray,I
   }
 }
 
-private fun transform(bitmap:Bitmap,g:JSONObject?):Bitmap {
+internal fun transform(bitmap:Bitmap,g:JSONObject?):Bitmap {
   if(g==null)return bitmap
   val crop=g.optJSONObject("crop")
   var w=bitmap.width*(crop?.optDouble("width",1.0)?:1.0)
@@ -283,24 +283,38 @@ private fun text(canvas:Canvas,node:JSONObject,paint:Paint) {
 }
 
 internal fun render(bitmap:Bitmap,spec:JSONObject,load:((String,Int)->Bitmap)?=null):Bitmap = timed("render") {
+  renderInto(bitmap,spec,load,{},null)
+}
+
+// Gallery scene export renders the same supported nodes at full canvas resolution.
+internal fun renderScene(spec:JSONObject,active:()->Unit,photo:(JSONObject,Canvas,Paint)->Unit):Bitmap = timed("render.scene") {
+  renderInto(null,spec,null,active,photo)
+}
+
+private fun renderInto(bitmap:Bitmap?,spec:JSONObject,load:((String,Int)->Bitmap)?,active:()->Unit,photo:((JSONObject,Canvas,Paint)->Unit)?):Bitmap {
+  val full=photo!=null
   val edge=spec.optInt("edge",800).coerceIn(64,1600)
-  val src=if (spec.optBoolean("framing") && edge==720) bitmap else scaled(bitmap,edge)
+  val src=bitmap?.let { if (spec.optBoolean("framing") && edge==720) it else scaled(it,edge) }
   val recipe=spec.optJSONObject("recipe")
   val nodes=spec.optJSONArray("nodes")
   if(nodes==null) {
-    val base=transform(src,recipe?.optJSONObject("geometry"))
+    active()
+    val base=transform(requireNotNull(src),recipe?.optJSONObject("geometry"))
     val result=grade(base,recipe)
     if(base !== src && base !== result) base.recycle()
-    return@timed result
+    return result
   }
   val w=spec.getInt("width")
   val h=spec.getInt("height")
-  val factor=edge.toFloat()/max(w,h)
-  val out=Bitmap.createBitmap(max(1,(w*factor).roundToInt()),max(1,(h*factor).roundToInt()),Bitmap.Config.ARGB_8888)
+  val factor=if(full) 1f else edge.toFloat()/max(w,h)
+  val out=if(full) Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
+    else Bitmap.createBitmap(max(1,(w*factor).roundToInt()),max(1,(h*factor).roundToInt()),Bitmap.Config.ARGB_8888)
   val canvas=Canvas(out)
   canvas.scale(out.width.toFloat()/w,out.height.toFloat()/h)
   val paint=Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+  try {
   for(i in 0 until nodes.length()){
+    active()
     val n=nodes.getJSONObject(i)
     canvas.save()
     canvas.translate(n.getDouble("x").toFloat(),n.getDouble("y").toFloat())
@@ -320,6 +334,7 @@ internal fun render(bitmap:Bitmap,spec:JSONObject,load:((String,Int)->Bitmap)?=n
         val widthPx=max(1,(width*factor).roundToInt())
         val heightPx=max(1,(height*factor).roundToInt())
         val noise=IntArray(widthPx*heightPx){
+          if (it and 0x3ffff == 0) active()
           val x=((it%widthPx+.5)/factor/scale).toInt()
           val y=((it/widthPx+.5)/factor/scale).toInt()
           var v=seed xor (x*374761393) xor (y*668265263)
@@ -332,8 +347,14 @@ internal fun render(bitmap:Bitmap,spec:JSONObject,load:((String,Int)->Bitmap)?=n
         grain.recycle()
       }
       "photo" -> {
+        active()
+        if (photo != null) {
+          photo(n,canvas,paint)
+          canvas.restore()
+          continue
+        }
         val params=n.optJSONObject("recipe")
-        val input=if(n.has("assetId")) requireNotNull(load)(n.getString("assetId"),edge) else src
+        val input=if(n.has("assetId")) requireNotNull(load)(n.getString("assetId"),edge) else requireNotNull(src)
         val geometry=params?.optJSONObject("geometry")
         val crop=geometry?.optJSONObject("crop")
         // Simple live crops can sample the cached image directly into the clipped cell.
@@ -351,11 +372,14 @@ internal fun render(bitmap:Bitmap,spec:JSONObject,load:((String,Int)->Bitmap)?=n
         val base=transform(input,geometry)
         val layer=grade(base,params)
         if (base !== input && base !== layer) base.recycle()
+        active()
         canvas.drawBitmap(layer,null,RectF(0f,0f,width,height),paint)
         if (layer !== input) layer.recycle()
       }
     }
     canvas.restore()
   }
-  out
+  active()
+  return out
+  } catch (e: Exception) { out.recycle(); throw e }
 }

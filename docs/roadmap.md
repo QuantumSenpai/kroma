@@ -35,3 +35,5 @@ None gate graphics v1. [Graphics specification](architecture/graphics-engine.md)
 07J remains open for phone review of [collage framing, shapes and studio navigation](verification/07-interaction-refresh.md).
 
 07J · [Collage and template checks](verification/07-collage-motion.md) passed locally. Handset responsiveness remains open.
+
+07J Gallery save · [Gallery measurements](verification/07-gallery-speed.md) cover native scene routing, fallback fixtures and Android readback. Physical-device timing remains open.

@@ -12,7 +12,7 @@ import {
 	withGrade,
 } from "../apps/mobile/designs.ts";
 import { layoutText } from "../packages/offline/graphics/text.ts";
-import { frameSpec } from "../apps/mobile/frames.ts";
+import { frameSpec, sceneExportSpec } from "../apps/mobile/frames.ts";
 import { Projects } from "../packages/offline/projects.ts";
 import { ProjectDocument } from "../packages/contracts/media.ts";
 import { renderPage } from "../packages/offline/graphics/render.ts";
@@ -78,6 +78,15 @@ test("six families, four slide styles, four destinations, two source directions 
 						);
 						expect(
 							frameSpec(poster)?.nodes?.some((n) => n.kind === "text"),
+						).toBe(true);
+						expect(sceneExportSpec(marked)).toMatchObject({
+							width: poster.canvas!.width,
+							height: poster.canvas!.height,
+							assetId: media(poster).assetId,
+							assets: [media(poster).assetId],
+						});
+						expect(
+							sceneExportSpec(marked)?.nodes.some((n) => n.kind === "text"),
 						).toBe(true);
 						expect(
 							poster.layers
@@ -151,6 +160,37 @@ test("six families, four slide styles, four destinations, two source directions 
 	expect(
 		lines.map((line) => line.glyphs.map((g) => g.char).join("")).join(" "),
 	).toBe("Crossing the mountains");
+	expect(sceneExportSpec(page)?.nodes.length).toBeGreaterThan(0);
+	expect(sceneExportSpec(page)?.assets).toContain(media(page).assetId);
+	const masked = {
+		...page,
+		scene: {
+			...page.scene!,
+			nodes: page.scene!.nodes.map((n, i) =>
+				i === 0 ? { ...n, mask: "ellipse" as const } : n,
+			),
+		},
+	};
+	expect(sceneExportSpec(masked)).toBeUndefined();
+	const legacy = {
+		...page,
+		layers: page.layers.map((l, i) =>
+			i === 0 && l.content.kind === "media"
+				? {
+						...l,
+						content: {
+							...l.content,
+							photo: {
+								...l.content.photo,
+								version: 1 as const,
+								detail: { blur: 1 },
+							},
+						},
+					}
+				: l,
+		),
+	};
+	expect(sceneExportSpec(legacy)).toBeUndefined();
 	const changed = withGrade(page, { version: 1, light: { exposure: 1 } });
 	expect(
 		changed.layers.filter(

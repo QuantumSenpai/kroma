@@ -1,5 +1,15 @@
 # Kroma · session recovery
 
+2026-12-26T08:27:15Z · 07J-SAVE pre-publication · Final native build and repeat PNG passed (1.163 s MediaStore), 68 tests and archive verified. AVD stopped. See [evidence](verification/07-gallery-speed.md). Next push main and submit exactly one personal Android preview 0.1.6 (7), then record build ID.
+
+2026-12-26T08:26:08Z · 07J-SAVE · Android 34 matched poster Gallery readback passed for PNG/JPEG/WebP. Earlier PNG published in 5.125 s, native candidate in 1.219 s. Full-resolution originals, shared native encoder, reference fallback. Personal Expo Free, code 6 finished, 95 final archive files matched. Next confirm final compile and PNG readback after encoder consolidation, check docs, push reviewed main, submit code 7 once. If interrupted check EAS build:list before retry.
+
+2026-12-26T08:21:58Z · 07J-SAVE resume. Eight matching draft paths on main 01e61dc. Previous local compile passed, emulator path failed. Remote main matches and Expo code 6 finished. Plan finish crop-resolution guard, verify tests and native Gallery readback, publish code 7 on main and queue one personal preview. Next inspect native frame source sizing and run disposable AVD. No schema changes.
+
+2026-12-26T08:12:00Z · 07J-SAVE preflight · main 01e61dc plus handoff. Root-cause inspection: collages/templates bypass native exportPhoto (exportSpec rejects scenes) and run the JS renderPage pipeline, which decodes every source PNG with pako per visible layer on Hermes and re-encodes with pako (measured Node: 3-4 12 MP layers = 1.9–3.0 s renderPage, 0.1–0.16 s encode; native single-photo export is ~0.2 s on AVD). Plan: add Android native scene export for the already-supported frameSpec subset (rect/text/grain/photo nodes), using the existing native renderer, exact target cover resize, streaming level-1 PNG or direct Android JPEG/WebP, with cancellation and fallback to the unchanged JS reference for unsupported scenes; keep single-photo export path intact. Acceptance checks: scene exportSpec coverage tests for all collage layouts/templates; typecheck/offline/export/graphics tests; isolated ARM64 build and emulator Gallery readback with valid dimensions/formats and visual check versus preview/reference; verify no changes outside the save/render subset. Next: add scene export spec helper + tests, then Kotlin exportScene.
+
+2026-12-26T07:10:07Z · 07J STOP · Pushed main 01e61dc, personal Free Android preview 0.1.5 (6) submitted once with existing remote credentials. [Build](https://expo.dev/accounts/kyzenn/projects/kroma-android/builds/0796c1ed-97aa-4b5c-9f88-379f168e4176). User monitors. Check status before any retry.
+
 2026-12-26T07:09:30Z · 07J · Authorized main push and one Free personal APK. Remote a5b328e, latest code 5 finished, Android 5/15 used. Next bump 0.1.5 (6), verify archive and tests, push then submit without waiting.
 
 2026-12-26T07:06:29Z · 07J · [Collage follow-up](verification/07-collage-motion.md) · 55 tests, typecheck, lint with warnings, signed local build and emulator drag checked. studioCheck stopped. Next verify on handset with compatible signer when authorized. No push or cloud build.

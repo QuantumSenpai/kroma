@@ -2,7 +2,7 @@ import { ProjectDocument } from "../packages/contracts/media.ts";
 import { test, expect } from "vitest";
 import { fixture } from "./fixture.ts";
 import { chart, testPng } from "./photo-fixture.ts";
-import { stagePhoto } from "../apps/mobile/project.ts";
+import { stagePhoto, media } from "../apps/mobile/project.ts";
 import {
 	collage,
 	reframe,
@@ -15,7 +15,7 @@ import {
 	saveCollage,
 	signed,
 } from "../apps/mobile/collage.ts";
-import { frameSpec } from "../apps/mobile/frames.ts";
+import { frameSpec, sceneExportSpec } from "../apps/mobile/frames.ts";
 import { renderPage } from "../packages/offline/graphics/render.ts";
 import { place } from "../apps/mobile/placement.ts";
 
@@ -57,6 +57,9 @@ test("multi-import is atomic, grades stay with slots, export and undo keep both 
 	expect(
 		whole.scene!.nodes.find((n) => n.id === box.id)!.width,
 	).toBeLessThanOrEqual(box.width);
+	expect(sceneExportSpec(whole)?.assets).toEqual(
+		expect.arrayContaining([media(whole).assetId]),
+	);
 	expect(
 		frameSpec(whole)?.nodes?.filter((n) => n.kind === "photo"),
 	).toHaveLength(2);
@@ -144,6 +147,13 @@ test("multi-import is atomic, grades stay with slots, export and undo keep both 
 				}
 				expect(
 					frameSpec(page)?.nodes?.filter((n) => n.kind === "photo"),
+				).toHaveLength(count);
+				expect(sceneExportSpec(page)).toMatchObject({
+					width: canvas.width,
+					height: canvas.height,
+				});
+				expect(
+					sceneExportSpec(page)?.nodes.filter((n) => n.kind === "photo"),
 				).toHaveLength(count);
 				expect(signature(signed(page, ""))).toBe("");
 			}

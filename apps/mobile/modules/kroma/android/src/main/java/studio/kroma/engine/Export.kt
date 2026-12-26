@@ -13,7 +13,7 @@ import java.util.zip.CRC32
 import java.util.zip.Deflater
 import kotlin.math.*
 
-private fun original(app: AppContext, spec: JSONObject): Bitmap? {
+private fun original(app: AppContext, spec: JSONObject, forCanvas: Boolean = false): Bitmap? {
   val data = verified(app, spec.getString("file"), spec.getInt("size"), spec.getString("digest"))
   // Legacy TIFF orientation and profile handling belong to the CPU reference.
   if (png(data, false) == null) return null
@@ -25,7 +25,7 @@ private fun original(app: AppContext, spec: JSONObject): Bitmap? {
     BitmapFactory.decodeByteArray(data, 0, data.size, BitmapFactory.Options().apply {
       inMutable = true
       inScaled = false
-      inPremultiplied = false
+      inPremultiplied = forCanvas
       inPreferredConfig = Bitmap.Config.ARGB_8888
     })
   }
@@ -206,6 +206,90 @@ private fun coverResize(src: Bitmap, outW: Int, outH: Int, active: () -> Unit): 
   } catch (e: Exception) { out.recycle(); throw e }
 }
 
+private fun writeGallery(file: File, image: Bitmap, apply: ((IntArray, Int, Int) -> Unit)?, active: () -> Unit): Boolean {
+  active()
+  check(file.createNewFile())
+  file.outputStream().buffered(131072).use { out ->
+    if (file.extension == "png") {
+      writePng(DataOutputStream(out), image, apply, active)
+    } else {
+      stripes(image, apply, active) { pixels,y,n ->
+        for (v in pixels) if ((v ushr 24) != 255) return false
+        if (apply != null) image.setPixels(pixels,0,image.width,0,y,image.width,n)
+      }
+      active()
+      image.setHasAlpha(false)
+      val codec = when {
+        file.extension == "jpg" -> Bitmap.CompressFormat.JPEG
+        Build.VERSION.SDK_INT >= 30 -> Bitmap.CompressFormat.WEBP_LOSSY
+        else -> @Suppress("DEPRECATION") Bitmap.CompressFormat.WEBP
+      }
+      timed("export.codec") { check(image.compress(codec, 95, out)) }
+    }
+    timed("export.flush") { out.flush() }
+  }
+  active()
+  require(file.length() in 1L..50331648L)
+  val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+  BitmapFactory.decodeFile(file.path, bounds)
+  check(bounds.outWidth == image.width && bounds.outHeight == image.height)
+  check(bounds.outMimeType == if (file.extension == "jpg") "image/jpeg" else "image/" + file.extension)
+  return true
+}
+
+private class ReferenceRequired : Exception()
+
+internal fun exportScene(app: AppContext, spec: JSONObject, id: String, name: String, cancelled: () -> Boolean): Boolean {
+  require(UUID.fromString(id).toString() == id)
+  require(name.matches(Regex("Kroma-[a-zA-Z0-9-]+[.](png|jpg|webp)")))
+  val dir = File(app.cacheDirectory, "kroma-gallery-$id")
+  val file = File(dir, name)
+  require(dir.isDirectory && dir.canonicalFile == File(app.cacheDirectory.canonicalFile, dir.name))
+  fun active() { check(!cancelled()) }
+  active()
+  val w = spec.getInt("width")
+  val h = spec.getInt("height")
+  require(w in 1..8192 && h in 1..8192 && w.toLong()*h <= 12000000L)
+  val targetW = spec.optInt("targetWidth", w)
+  val targetH = spec.optInt("targetHeight", h)
+  require(targetW in 1..8192 && targetH in 1..8192 && targetW.toLong()*targetH <= 12000000L)
+  val sources = spec.getJSONObject("sources")
+  var working: Bitmap? = null
+  try {
+    val canvas = renderScene(spec, ::active) { node, canvas, paint ->
+      val source = sources.getJSONObject(node.optString("assetId", spec.getString("assetId")))
+      val input = original(app, source, forCanvas = true) ?: throw ReferenceRequired()
+      var layer = input
+      try {
+        val recipe = node.optJSONObject("recipe")
+        layer = transform(input, recipe?.optJSONObject("geometry"))
+        if (layer !== input) input.recycle()
+        val apply = colors(recipe, true, layer.height)
+        if (apply != null) stripes(layer, apply, ::active) { pixels, y, count ->
+          layer.setPixels(pixels, 0, layer.width, 0, y, layer.width, count)
+        }
+        active()
+        canvas.drawBitmap(layer, null, android.graphics.RectF(0f, 0f,
+          node.getInt("width").toFloat(), node.getInt("height").toFloat()), paint)
+      } finally {
+        if (layer !== input) layer.recycle()
+        if (!input.isRecycled) input.recycle()
+      }
+    }
+    working = canvas
+    if (canvas.width != targetW || canvas.height != targetH) {
+      val resized = coverResize(canvas, targetW, targetH, ::active)
+      canvas.recycle()
+      working = resized
+    }
+    return writeGallery(file, requireNotNull(working), null, ::active)
+  } catch (_: ReferenceRequired) {
+    return false
+  } finally {
+    working?.let { if (!it.isRecycled) it.recycle() }
+  }
+}
+
 internal fun exportPhoto(app: AppContext, spec: JSONObject, id: String, name: String, cancelled: () -> Boolean): Boolean {
   require(UUID.fromString(id).toString() == id)
   require(name.matches(Regex("Kroma-[a-zA-Z0-9-]+[.](png|jpg|webp)")))
@@ -239,34 +323,7 @@ internal fun exportPhoto(app: AppContext, spec: JSONObject, id: String, name: St
       working.recycle()
       working = resized
     }
-    active()
-    check(file.createNewFile())
-    file.outputStream().buffered(131072).use { out ->
-      if (file.extension == "png") {
-        writePng(DataOutputStream(out), working, apply, ::active)
-      } else {
-        stripes(working, apply, ::active) { pixels,y,n ->
-          for (v in pixels) if ((v ushr 24) != 255) return false
-          if (apply != null) working.setPixels(pixels,0,working.width,0,y,working.width,n)
-        }
-        active()
-        working.setHasAlpha(false)
-        val codec = when {
-          file.extension == "jpg" -> Bitmap.CompressFormat.JPEG
-          Build.VERSION.SDK_INT >= 30 -> Bitmap.CompressFormat.WEBP_LOSSY
-          else -> @Suppress("DEPRECATION") Bitmap.CompressFormat.WEBP
-        }
-        timed("export.codec") { check(working.compress(codec, 95, out)) }
-      }
-      timed("export.flush") { out.flush() }
-    }
-    active()
-    require(file.length() in 1L..50331648L)
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeFile(file.path, bounds)
-    check(bounds.outWidth == working.width && bounds.outHeight == working.height)
-    check(bounds.outMimeType == if (file.extension == "jpg") "image/jpeg" else "image/" + file.extension)
-    return true
+    return writeGallery(file, working, apply, ::active)
   } finally {
     if (working !== decoded && !working.isRecycled) working.recycle()
     if (!decoded.isRecycled) decoded.recycle()

@@ -67,3 +67,5 @@ R1 recovery result · Android Gallery uses verified native point adjustments and
 07J interaction refresh · Preserve original slot recipes during independent framing. Draft shapes and typography use scene nodes with Apply and Cancel. Keep historic font offsets stable and native preview aligned with export.
 
 07J follow-up · Keep existing layout identifiers and font offsets. Coalesce active crop previews, refine the final position and retain the original for export.
+
+07J save design · Composite supported Gallery scenes at canvas size on Android. Read verified managed sources at sufficient resolution for the visible crop, and retain reference rendering when a scene or source exceeds the native path.

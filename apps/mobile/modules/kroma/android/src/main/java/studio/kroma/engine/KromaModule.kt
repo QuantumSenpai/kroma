@@ -178,6 +178,9 @@ class KromaModule : Module() {
     AsyncFunction("exportPhoto") { value: String, id: String, name: String ->
       exportPhoto(appContext, JSONObject(value), id, name) { cancelled == id }
     }
+    AsyncFunction("exportScene") { value: String, id: String, name: String ->
+      exportScene(appContext, JSONObject(value), id, name) { cancelled == id }
+    }
     Function("clear") { Frames.clear() }
     Function("atlas") { hex: String -> installAtlas(hex) }
     AsyncFunction("sample") { value: String ->
