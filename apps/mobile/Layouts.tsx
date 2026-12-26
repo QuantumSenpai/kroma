@@ -5,6 +5,8 @@ import type { State } from "../../packages/offline/projects.ts";
 import { designSize } from "./project.ts";
 import {
 	collage,
+	reframe,
+	frameSettings,
 	bestFit,
 	layoutIndex,
 	layouts,
@@ -135,6 +137,12 @@ export function Layouts({
 				onChangeText={setMark}
 				maxLength={24}
 			/>
+			{selected && (
+				<Text style={s.note}>
+					Applying a layout rebuilds frames and shapes. Use Text for
+					lettering-only edits.
+				</Text>
+			)}
 			{changed && !selected && (
 				<Text style={s.note}>
 					Use shorter text and simple Latin characters.
@@ -148,6 +156,112 @@ export function Layouts({
 					label="Apply"
 					disabled={!selected}
 					onPress={() => selected && apply(selected)}
+				/>
+			</View>
+		</View>
+	);
+}
+
+const { default: Slider } =
+	require("@react-native-community/slider") as typeof import("@react-native-community/slider");
+export function PhotoFrames({
+	doc,
+	page,
+	slot,
+	choose,
+	change,
+	save,
+	cancel,
+}: {
+	doc: Project;
+	page: Project;
+	slot: number;
+	choose: (index: number) => void;
+	change: (p: Project) => void;
+	save: () => void;
+	cancel: () => void;
+}) {
+	const boxes = useMemo(() => {
+		const photos = slots(doc);
+		// Recover the cell bounds even when a previously fitted image has letterboxing.
+		const layout = collage(
+			doc,
+			photos,
+			layoutIndex(doc),
+			designSize(doc),
+			...words(doc).map((t) => (t.trim() ? "A" : "")),
+		);
+		return photos.map(
+			(_, i) =>
+				layout.scene!.nodes.find(
+					(n) => n.id === layout.layers[photos.length + i]!.id,
+				)!,
+		);
+	}, [doc]);
+	const [settings, set] = useState<
+		Record<number, { x: number; y: number; zoom: number; fit: boolean }>
+	>({});
+	const defaults = { x: 0.5, y: 0.5, zoom: 1, fit: false };
+	const value = settings[slot] ?? frameSettings(doc, slot, boxes[slot]!);
+	function update(next: typeof value) {
+		set({ ...settings, [slot]: next });
+		change(
+			reframe(page, slot, boxes[slot]!, next.x, next.y, next.zoom, next.fit),
+		);
+	}
+	return (
+		<View style={{ gap: 4 }}>
+			<ScrollView horizontal showsHorizontalScrollIndicator={false}>
+				{boxes.map((box, i) => (
+					<Button
+						key={box.id}
+						selected={slot === i}
+						label={"Photo " + (i + 1)}
+						onPress={() => choose(i)}
+					/>
+				))}
+			</ScrollView>
+			<View style={s.row}>
+				<Button
+					grow
+					label="Fit whole"
+					selected={value.fit}
+					onPress={() => update({ ...defaults, fit: true })}
+				/>
+				<Button
+					grow
+					label="Fill"
+					selected={!value.fit}
+					onPress={() => update({ ...value, fit: false })}
+				/>
+				<Button grow label="Reset" onPress={() => update(defaults)} />
+			</View>
+			{!value.fit &&
+				(["zoom", "x", "y"] as const).map((key, i) => (
+					<View key={key} style={s.row}>
+						<Text style={[s.note, { width: 80 }]}>
+							{["Zoom", "Horizontal", "Vertical"][i]}
+						</Text>
+						<Slider
+							style={{ flex: 1, height: 42 }}
+							accessibilityLabel={["Zoom", "Horizontal", "Vertical"][i]}
+							minimumValue={i === 0 ? 1 : 0}
+							maximumValue={i === 0 ? 4 : 1}
+							value={value[key]}
+							minimumTrackTintColor={accent}
+							thumbTintColor={accent}
+							onValueChange={(n) => update({ ...value, [key]: n })}
+						/>
+					</View>
+				))}
+			<View style={s.row}>
+				<Button grow label="Cancel" onPress={cancel} />
+				<Button
+					grow
+					label="Apply"
+					disabled={page === doc}
+					kind="primary"
+					onPress={save}
 				/>
 			</View>
 		</View>

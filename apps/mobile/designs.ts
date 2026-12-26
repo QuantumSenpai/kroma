@@ -20,43 +20,43 @@ export const collections = {
 		"Travel",
 		"north.",
 		"The last train into the Dolomites",
-		"#f4efe1",
-		"#c94d2a",
+		"#f7f3ec",
+		"#983e25",
 	],
 	Signal: [
 		"Hackathon",
 		"BUILD\nNIGHT",
 		"One night to take a prototype from sketch to stage.",
-		"#131715",
-		"#d4ff45",
+		"#101b22",
+		"#a1f0cc",
 	],
 	"Contact Sheet": [
 		"Random",
 		"Lately",
 		"Little moments I almost missed.",
-		"#f8f5ea",
-		"#ffe01f",
+		"#fff4ec",
+		"#ffda62",
 	],
 	"Negative Space": [
 		"Speech",
 		"The question I almost didn't ask",
 		"Notes on speaking up when the room goes quiet.",
-		"#f3f0e9",
-		"#c85a2b",
+		"#faf4ef",
+		"#923741",
 	],
 	Masthead: [
 		"Seminar",
 		"OPEN STUDIO",
 		"Design systems, from first sketch to final critique.",
-		"#f5f3e9",
-		"#1c3fa8",
+		"#f6f6fb",
+		"#253f83",
 	],
 	Sleeve: [
 		"Team",
 		"Made together",
 		"The people behind the work",
-		"#e6eee7",
-		"#0a5c46",
+		"#eff6f3",
+		"#104e45",
 	],
 } as const;
 export const slideNames = ["Cover", "Inside", "Closing", "Poster"] as const;
@@ -317,7 +317,13 @@ export function composePage(
 		if (!text.trim()) return;
 		const {
 			align = "left",
-			font = "display",
+			font = family === "Margin"
+				? "serif"
+				: family === "Signal"
+					? "pixel"
+					: family === "Negative Space"
+						? "regular"
+						: "display",
 			tracking = -1,
 			lineHeight,
 			valign = "center",

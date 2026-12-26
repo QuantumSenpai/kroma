@@ -16,9 +16,9 @@ import { ChevronLeft, type LucideIcon } from "lucide-react-native";
 
 export const ink = "#090909",
 	paper = "#F6F5F0",
-	accent = "#B9AEFF",
+	accent = "#50E3AA",
 	muted = "#A5A5A5",
-	panel = "#171717",
+	panel = "#181B1D",
 	coral = "#E57561";
 export const styles = StyleSheet.create({
 	row: { flexDirection: "row", alignItems: "center", gap: 10 },
@@ -78,6 +78,8 @@ export function Button({
 	kind = "plain",
 	grow = false,
 	selected = false,
+	swatch,
+	face,
 }: {
 	label: string;
 	icon?: LucideIcon;
@@ -87,6 +89,8 @@ export function Button({
 	kind?: "primary" | "plain" | "quiet" | "danger";
 	grow?: boolean;
 	selected?: boolean;
+	swatch?: string;
+	face?: string;
 }) {
 	const [down, press] = useState(false);
 	const reduced = useReducedMotion();
@@ -121,19 +125,31 @@ export function Button({
 						gap: 7,
 						minHeight: kind === "primary" ? 54 : 48,
 						minWidth: 48,
-						borderRadius: 7,
+						borderRadius: kind === "primary" ? 14 : 10,
 						paddingHorizontal: only ? 0 : grow ? 7 : 12,
 						backgroundColor:
 							kind === "primary"
 								? accent
 								: selected
-									? "#29253D"
+									? "#183B31"
 									: kind === "plain"
 										? panel
 										: "transparent",
 					},
 				]}
 			>
+				{swatch && (
+					<View
+						style={{
+							width: 17,
+							height: 17,
+							borderRadius: 9,
+							backgroundColor: swatch,
+							borderWidth: 1,
+							borderColor: "#ffffff55",
+						}}
+					/>
+				)}
 				{Icon && <Icon size={only ? 22 : 19} strokeWidth={1.7} color={color} />}
 				{!only && (
 					<Text
@@ -141,7 +157,8 @@ export function Button({
 							styles.strong,
 							{
 								color,
-								fontSize: kind === "primary" ? 16 : 14,
+								fontFamily: face ?? "Bold",
+								fontSize: face ? 18 : kind === "primary" ? 16 : 14,
 								flexShrink: 1,
 								textAlign: "center",
 							},

@@ -4,6 +4,8 @@ import { chart, testPng } from "./photo-fixture.ts";
 import { stagePhoto } from "../apps/mobile/project.ts";
 import {
 	collage,
+	reframe,
+	frameSettings,
 	layouts,
 	gradeSlot,
 	signature,
@@ -34,6 +36,28 @@ test("multi-import is atomic, grades stay with slots, export and undo keep both 
 	const doc = item.document;
 	expect(signature(doc)).toBe("Kyzenn");
 	expect(slots(doc)).toHaveLength(2);
+	const box = doc.scene!.nodes.find((n) => n.id === doc.layers[2]!.id)!;
+	const left = reframe(doc, 0, box, 0, 0, 2),
+		right = reframe(doc, 0, box, 1, 1, 2);
+	expect(left.layers[2]).not.toEqual(right.layers[2]);
+	expect(frameSettings(right, 0, box)).toEqual({
+		fit: false,
+		x: 1,
+		y: 1,
+		zoom: 2,
+	});
+	expect(left.layers[3]).toEqual(doc.layers[3]);
+	expect(slots(right)).toEqual(slots(doc));
+	const whole = reframe(right, 0, box, 0, 0, 1, true);
+	expect(whole.layers[2]?.content).toMatchObject({
+		photo: slots(doc)[0]!.recipe,
+	});
+	expect(
+		whole.scene!.nodes.find((n) => n.id === box.id)!.width,
+	).toBeLessThanOrEqual(box.width);
+	expect(
+		frameSpec(whole)?.nodes?.filter((n) => n.kind === "photo"),
+	).toHaveLength(2);
 	expect(frameSpec(doc)?.nodes?.filter((n) => n.kind === "photo")).toHaveLength(
 		2,
 	);

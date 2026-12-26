@@ -4,7 +4,6 @@ import {
 	Alert,
 	BackHandler,
 	FlatList,
-	Image,
 	Pressable,
 	ScrollView,
 	Text,
@@ -13,6 +12,8 @@ import {
 import {
 	LogOut,
 	Plus,
+	PanelsTopLeft,
+	Images,
 	Search,
 	Settings2,
 	Trash2,
@@ -29,7 +30,6 @@ import {
 	Button,
 	Field,
 	Header,
-	Mark,
 	Reveal,
 	accent,
 	panel,
@@ -275,9 +275,15 @@ export function Studio({
 			) : (
 				<View style={s.bar}>
 					<View style={s.row}>
-						<Mark />
-						<Text style={[s.strong, { fontSize: 25, letterSpacing: -1 }]}>
-							kroma
+						<Text
+							style={{
+								fontFamily: "Serif",
+								fontSize: 52,
+								letterSpacing: -2,
+								color: "#faf9f5",
+							}}
+						>
+							kroma<Text style={{ color: accent }}>.</Text>
 						</Text>
 					</View>
 					<View style={s.row}>
@@ -323,23 +329,18 @@ export function Studio({
 				contentContainerStyle={{ paddingBottom: 30, gap: 18 }}
 				ListHeaderComponent={
 					!trash && !searching ? (
-						<View style={{ paddingTop: 20, gap: 17 }}>
-							<Text style={s.label}>
-								{profile || (guest ? "Guest" : "Account")} / On this device
+						<View
+							style={[
+								s.row,
+								{ justifyContent: "space-between", paddingTop: 12 },
+							]}
+						>
+							<Text style={[s.strong, { fontSize: 21, letterSpacing: -0.6 }]}>
+								Library
 							</Text>
-							<Text style={s.title}>Your projects</Text>
-							<Button
-								label="New project"
-								icon={Plus}
-								kind="primary"
-								disabled={busy}
-								onPress={() => pick()}
-							/>
-							<Button
-								label="Start a design"
-								disabled={busy}
-								onPress={() => pick(true)}
-							/>
+							<Text numberOfLines={1} style={[s.label, { flexShrink: 1 }]}>
+								{profile || (guest ? "Guest" : "Account")} · Local
+							</Text>
 						</View>
 					) : undefined
 				}
@@ -354,26 +355,20 @@ export function Studio({
 						) : (
 							<Reveal>
 								<View
-									style={{
-										backgroundColor: panel,
-										borderRadius: 8,
-										overflow: "hidden",
-									}}
+									style={{ paddingVertical: 55, alignItems: "center", gap: 18 }}
 								>
-									<Image
-										source={require("./art/ridge.png")}
-										style={{ width: "100%", height: 176 }}
-									/>
-									<View style={{ padding: 20, gap: 10 }}>
-										<Text style={[s.strong, { fontSize: 22 }]}>
-											Start with photos
-										</Text>
-										<Text style={s.note}>
-											Pick one photo to edit or up to six for a collage. Large
-											photos use a smaller working copy. Originals stay
-											untouched.
-										</Text>
-									</View>
+									<Images size={38} strokeWidth={1.25} color={accent} />
+									<Text
+										style={[s.title, { textAlign: "center", fontSize: 30 }]}
+									>
+										Your first edit
+									</Text>
+									<Text
+										style={[s.note, { textAlign: "center", maxWidth: 255 }]}
+									>
+										Choose one photo to edit, or up to six to build a collage.
+										Originals stay untouched.
+									</Text>
 								</View>
 							</Reveal>
 						)}
@@ -427,6 +422,24 @@ export function Studio({
 					) : undefined
 				}
 			/>
+			{!trash && !searching && (
+				<View style={[s.row, { paddingVertical: 12 }]}>
+					<Button
+						label="Add photos"
+						grow
+						icon={Plus}
+						kind="primary"
+						disabled={busy}
+						onPress={() => pick()}
+					/>
+					<Button
+						label="Design"
+						icon={PanelsTopLeft}
+						disabled={busy}
+						onPress={() => pick(true)}
+					/>
+				</View>
+			)}
 			{busy && (
 				<ActivityIndicator
 					size="large"

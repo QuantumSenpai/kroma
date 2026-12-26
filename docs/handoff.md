@@ -1,5 +1,21 @@
 # Kroma · session recovery
 
+2026-12-26T06:36:20Z · 07J · 0.1.4 (5) personal preview preflight passed. Next push reviewed main then submit one free APK. Check remote list before any retry.
+
+2026-12-26T06:32:48Z · 07J · [Interaction refresh](verification/07-interaction-refresh.md) local only. 55 tests passed, ARM64 signed local package verified on studioCheck, emulator stopped. No cloud build. Next compare personal signing and version before any authorized OPPO update. Never replace phone data with local signer.
+
+2026-12-25T20:17:46Z · 07J OPPO · STOP resolved. Original -22 verification refusal, rejecting service unknown. Authorized fresh install via My Files succeeded, installed code 4 hash and signer match. [Evidence](verification/07-oppo-install.md). Downloads copy retained. Docs only, no rebuild, migrations, dependency changes or pending commands. git diff --check and pnpm docs:check passed. Next git status -sb on new authorization.
+
+2026-12-25T20:15:26Z · 07J OPPO · User authorized normal fresh install with security protections on. Stop at warning. No APK found in Downloads. Next check destination absent, push verified file to Downloads, compare digest, inspect installer result.
+
+2026-12-25T20:15:05Z · 07J OPPO connected · Read-only PM inspection found no installed package, latest Kroma install failed verification (-22). No install or writes to phone. Plan correlate verifier logs and file match, record evidence and gaps. Next filtered logcat for failure window. Await consent before any fresh install.
+
+2026-12-25T20:12:41Z · 07J OPPO · STOP pending authorized phone. Two host ADB listings empty. No PM result or proven cause. Static checks and signer in [installation evidence](verification/07-oppo-install.md). Docs only (handoff, roadmap, evidence). git diff --check, pnpm docs:check and shell syntax passed. No install, build, migration, dependency changes or pending commands. Next ~/android-sdk/platform-tools/adb devices -l then read-only checklist. Separate consent required to install.
+
+2026-12-25T20:11:35Z · 07J OPPO install investigation · main 992a3e5, earlier handoff preserved. ADB devices -l empty after listener permission retry. Plan read-only manifest, ELF compatibility and signer reference, recheck ADB for installed state and failure. Accept exact evidence or explicit gaps. No install without consent, no data, dependency, migration or build changes. Next aapt2 dump badging on Expo 4.
+
+2026-12-25T19:48:18Z · 07J editing · STOP. Pushed main 992a3e5 and queued one Free personal preview 0.1.3 (4) with existing remote signer. Build 4154772f-02d6-4140-9cde-c3153680255e. User monitors. No retry or README APK link. Next git status -sb on resume.
+
 2026-12-25T19:47:39Z · 07J editing · Personal 0.1.3 (4) preflight passed. 88 archive files, 58 tests, docs and typecheck. Next push reviewed changes and submit once. If interrupted check build:list for code 4 before acting. User monitors.
 
 2026-12-25T19:46:52Z · 07J editing · Publication authorized. Remote main c29262f, personal Free Android 3 of 15, latest 0.1.2 code 3 finished. Plan README without APK link, version 0.1.3 code 4, archive and scoped checks then push main and queue one preview without waiting. Next edit README and app.json.
@@ -479,3 +495,17 @@ Post-interruption review complete. Confirmed 13 modified and 5 untracked paths, 
 2026-12-25T14:35:09Z · 07J · User rejected sparse sample grid. Refine poster hierarchy and closing layouts, avoid synthetic fixture as visual acceptance. Next recheck focused tests.
 
 2026-12-25T14:35:47Z · 07J · Updated poster hierarchy, triptych, panel, six closing compositions and typography after user rejected sparse grid. 10 focused tests and typecheck passed. /private/tmp/kroma-visual/sheet.png is synthetic geometry evidence only. Previous APK predates changes. Next read docs/prompts/07-visual-resume.md and render real-photo examples. No publication.
+
+2026-12-26T06:21:59Z · 07J interaction refresh · main 992a3e5, preserve OPPO docs. Seven local UI references reviewed, keep private. Plan per-photo framing, shape controls, palettes, fonts, photo-first library, tools and original folded k. Verify focused tests, contract, Android build and icon. Next inspect font assets and scene paths. No publication.
+
+2026-12-26T06:24:48Z · 07J · Six licensed faces generated, OpenAPI refreshed. Draft framing and shape controls wired. Next integrate home, launcher, tool colors and validate.
+
+2026-12-26T06:26:50Z · 07J · Home and launcher wired, typecheck and 22 offline tests passed before new slot assertions. Next isolated release build in /private/tmp/kroma-r/native and studioCheck emulator, rerun focused suites.
+
+2026-12-26T06:28:53Z · 07J · Fixed lint slot key and restored sliders from saved crops. 55 focused tests, typecheck, docs and lint passed with warnings. Added layout reset notice. First release build in progress. Next sync latest JS into disposable copy after first build and package again.
+
+2026-12-26T06:30:57Z · 07J · Two local ARM64 packages passed. Offline Android 34 fit/reopen, drag/recolor and font switch exercised. Opening still showed old card and shape Apply partially clipped. Revised opening and panel height. Next repackage and verify.
+
+2026-12-26T06:31:16Z · 07J · Repackage and TS failed at App.tsx missing closing Text. Fixed. Retry offline package and checks.
+
+2026-12-26T06:35:11Z · 07J publishing · User authorized main push and one free personal preview. Next verify remote versions, archive, signer reuse and checks before push and submission.

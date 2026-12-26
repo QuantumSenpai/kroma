@@ -202,7 +202,10 @@
                               "enum": [
                                 "display",
                                 "mono",
-                                "signature"
+                                "signature",
+                                "serif",
+                                "regular",
+                                "pixel"
                               ]
                             },
                             "size": {

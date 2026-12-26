@@ -1,7 +1,7 @@
 import { pickPhoto } from "./import.ts";
 import { slots, gradeSlot } from "./collage.ts";
-import { Layouts } from "./Layouts.tsx";
-import { DragText, Lettering } from "./Lettering.tsx";
+import { Layouts, PhotoFrames } from "./Layouts.tsx";
+import { DragText, Lettering, Shapes } from "./Lettering.tsx";
 import { ExportScreen } from "./ExportScreen.tsx";
 import {
 	useEffect,
@@ -22,6 +22,8 @@ import {
 } from "react-native";
 import {
 	Type,
+	Shapes as ShapesIcon,
+	LayoutGrid,
 	Blend,
 	Copy,
 	Crop as CropIcon,
@@ -59,6 +61,7 @@ const tools = [
 	["Looks", Blend],
 	["Design", PanelsTopLeft],
 	["Text", Type],
+	["Shapes", ShapesIcon],
 	["Project", Ellipsis],
 ] as const;
 type Tool = (typeof tools)[number][0];
@@ -111,10 +114,12 @@ export function Editor({
 	const [name, setName] = useState(item.document.name);
 	const [tool, select] = useState<Tool>(startDesign ? "Design" : "Adjust");
 	const [photoIndex, choosePhoto] = useState(0);
+	const [grid, setGrid] = useState(false);
 	const [textId, chooseText] = useState("");
 	const [proposal, show] = useState<Project>();
 	const [expanded, expand] = useState(false);
 	function switchTo(t: Tool) {
+		setGrid(false);
 		setBefore(false);
 		preview(undefined);
 		if (t !== tool) {
@@ -148,7 +153,8 @@ export function Editor({
 			return;
 		}
 		preview(undefined);
-		if (exporting) setExporting(false);
+		if (grid) setGrid(false);
+		else if (exporting) setExporting(false);
 		else if (revisions) setRevisions(undefined);
 		else if (tool !== "Adjust") switchTo("Adjust");
 		else close();
@@ -340,7 +346,7 @@ export function Editor({
 						}
 					/>
 				</Header>
-				<View style={{ flex: 1, marginHorizontal: 16 }}>
+				<View style={{ flex: 1, marginHorizontal: 4 }}>
 					<Preview
 						session={session}
 						item={proposal ? { ...item, document: proposal } : item}
@@ -350,6 +356,9 @@ export function Editor({
 						floating={tool === "Text" && !before ? activeText : undefined}
 						draftRef={surface}
 					/>
+					{tool === "Shapes" && !before && (
+						<DragText doc={page} id={textId} change={show} />
+					)}
 					{tool === "Text" && !before && (
 						<DragText doc={page} id={activeText} change={show} />
 					)}
@@ -392,13 +401,20 @@ export function Editor({
 				</View>
 				<ScrollView
 					pointerEvents={busy ? "none" : "auto"}
-					key={tool}
+					key={grid ? "grid" : tool}
 					style={{
 						maxHeight:
-							tool === "Design" || tool === "Looks" || tool === "Text"
+							grid ||
+							tool === "Shapes" ||
+							tool === "Crop" ||
+							tool === "Design" ||
+							tool === "Looks" ||
+							tool === "Text"
 								? expanded
 									? "74%"
-									: "43%"
+									: tool === "Shapes" || tool === "Text"
+										? "50%"
+										: "43%"
 								: tool === "Project"
 									? 215
 									: photos.length
@@ -410,162 +426,232 @@ export function Editor({
 					keyboardShouldPersistTaps="handled"
 					contentContainerStyle={{ paddingHorizontal: 14, paddingVertical: 10 }}
 				>
-					{tool === "Text" && (
-						<Lettering
-							key={activeText + revision}
-							doc={page}
-							id={activeText}
-							change={show}
-							select={chooseText}
-							save={() => commit(page)}
-							cancel={() => switchTo("Adjust")}
-						/>
-					)}
-					{photos.length > 0 && (tool === "Adjust" || tool === "Looks") && (
-						<ScrollView
-							horizontal
-							showsHorizontalScrollIndicator={false}
-							style={{ marginBottom: 6 }}
-						>
-							{photos.map((_, i) => (
-								<Button
-									key={doc.layers[i]!.id}
-									label={"Photo " + (i + 1)}
-									selected={i === slot}
-									onPress={() => {
-										preview();
-										show(undefined);
-										choosePhoto(i);
-										setBefore(false);
-									}}
-								/>
+					{grid ? (
+						<View style={{ flexDirection: "row", flexWrap: "wrap" }}>
+							{tools.map(([label, Icon]) => (
+								<Pressable
+									key={label}
+									accessibilityRole="button"
+									onPress={() => switchTo(label)}
+									style={({ pressed }) => ({
+										width: "25%",
+										alignItems: "center",
+										paddingVertical: 18,
+										gap: 8,
+										opacity: pressed ? 0.55 : 1,
+									})}
+								>
+									<Icon size={24} color={label === tool ? accent : muted} />
+									<Text style={s.note}>{label}</Text>
+								</Pressable>
 							))}
-							<Button
-								label="Apply to all"
-								disabled={!!proposal}
-								onPress={() =>
-									run(() =>
-										projects.update(
-											id,
-											revision,
-											gradeSlot(doc, slot, photo.recipe, true),
-										),
-									)
-								}
-							/>
-						</ScrollView>
-					)}
-					{tool === "Design" && photos.length < 6 && (
-						<Button label="Add photos" onPress={append} />
-					)}
-					{tool === "Adjust" && (
-						<Adjust
-							key={slot}
-							preview={preview}
-							recipe={photo.recipe}
-							apply={adjust}
-						/>
-					)}
-					{tool === "Crop" &&
-						(currentFamily(doc) || photos.length ? (
-							<Button
-								label="Frame photo in Design"
-								onPress={() => switchTo("Design")}
-							/>
-						) : (
-							<Crop recipe={photo.recipe} apply={adjust} />
-						))}
-					{tool === "Design" && photos.length > 0 && (
-						<Layouts
-							key={revision}
-							session={session}
-							item={item}
-							preview={show}
-							apply={commit}
-							cancel={() => switchTo("Adjust")}
-						/>
-					)}
-					{(tool === "Looks" || (tool === "Design" && !photos.length)) && (
-						<Gallery
-							slot={slot}
-							key={id + revision + tool + slot}
-							session={session}
-							item={item}
-							preview={show}
-							expanded={expanded}
-							expand={expand}
-							looks={tool === "Looks"}
-							cancel={() => switchTo("Adjust")}
-							apply={commit}
-						/>
-					)}
-					{tool === "Project" && (
-						<View style={{ gap: 10 }}>
-							<Field
-								accessibilityLabel="Project name"
-								value={name}
-								onChangeText={setName}
-								maxLength={120}
-							/>
-							<View style={s.row}>
-								<Button
-									grow
-									label="Rename"
-									disabled={!name.trim() || name.trim() === doc.name}
-									onPress={() =>
-										run(() =>
-											projects.update(id, revision, { name: name.trim() }),
-										)
-									}
-								/>
-								<Button
-									grow
-									label="Duplicate"
-									icon={Copy}
-									onPress={() =>
-										run(async () => {
-											const copy = await projects.duplicate(id);
-											select("Adjust");
-											return copy;
-										})
-									}
-								/>
-							</View>
-							<Button
-								label="Move to trash"
-								kind="danger"
-								icon={Trash2}
-								onPress={remove}
-							/>
 						</View>
+					) : (
+						<>
+							{tool === "Shapes" && (
+								<Shapes
+									doc={page}
+									id={textId}
+									select={chooseText}
+									change={show}
+									uuid={() => session.uuid()}
+									save={() => commit(page)}
+									cancel={() => switchTo("Adjust")}
+								/>
+							)}
+							{tool === "Text" && (
+								<Lettering
+									key={activeText + revision}
+									doc={page}
+									id={activeText}
+									change={show}
+									select={chooseText}
+									save={() => commit(page)}
+									cancel={() => switchTo("Adjust")}
+								/>
+							)}
+							{photos.length > 0 && (tool === "Adjust" || tool === "Looks") && (
+								<ScrollView
+									horizontal
+									showsHorizontalScrollIndicator={false}
+									style={{ marginBottom: 6 }}
+								>
+									{photos.map((_, i) => (
+										<Button
+											key={doc.layers[i]!.id}
+											label={"Photo " + (i + 1)}
+											selected={i === slot}
+											onPress={() => {
+												preview();
+												show(undefined);
+												choosePhoto(i);
+												setBefore(false);
+											}}
+										/>
+									))}
+									<Button
+										label="Apply to all"
+										disabled={!!proposal}
+										onPress={() =>
+											run(() =>
+												projects.update(
+													id,
+													revision,
+													gradeSlot(doc, slot, photo.recipe, true),
+												),
+											)
+										}
+									/>
+								</ScrollView>
+							)}
+							{tool === "Design" && photos.length < 6 && (
+								<Button label="Add photos" onPress={append} />
+							)}
+							{tool === "Adjust" && (
+								<Adjust
+									key={slot}
+									preview={preview}
+									recipe={photo.recipe}
+									apply={adjust}
+								/>
+							)}
+							{tool === "Crop" &&
+								(photos.length ? (
+									<PhotoFrames
+										doc={doc}
+										page={page}
+										slot={slot}
+										choose={choosePhoto}
+										change={show}
+										save={() => commit(page)}
+										cancel={() => switchTo("Adjust")}
+									/>
+								) : currentFamily(doc) ? (
+									<Button
+										label="Frame photo in Design"
+										onPress={() => switchTo("Design")}
+									/>
+								) : (
+									<Crop recipe={photo.recipe} apply={adjust} />
+								))}
+							{tool === "Design" && photos.length > 0 && (
+								<Layouts
+									key={revision}
+									session={session}
+									item={item}
+									preview={show}
+									apply={commit}
+									cancel={() => switchTo("Adjust")}
+								/>
+							)}
+							{(tool === "Looks" || (tool === "Design" && !photos.length)) && (
+								<Gallery
+									slot={slot}
+									key={id + revision + tool + slot}
+									session={session}
+									item={item}
+									preview={show}
+									expanded={expanded}
+									expand={expand}
+									looks={tool === "Looks"}
+									cancel={() => switchTo("Adjust")}
+									apply={commit}
+								/>
+							)}
+							{tool === "Project" && (
+								<View style={{ gap: 10 }}>
+									<Field
+										accessibilityLabel="Project name"
+										value={name}
+										onChangeText={setName}
+										maxLength={120}
+									/>
+									<View style={s.row}>
+										<Button
+											grow
+											label="Rename"
+											disabled={!name.trim() || name.trim() === doc.name}
+											onPress={() =>
+												run(() =>
+													projects.update(id, revision, { name: name.trim() }),
+												)
+											}
+										/>
+										<Button
+											grow
+											label="Duplicate"
+											icon={Copy}
+											onPress={() =>
+												run(async () => {
+													const copy = await projects.duplicate(id);
+													select("Adjust");
+													return copy;
+												})
+											}
+										/>
+									</View>
+									<Button
+										label="Move to trash"
+										kind="danger"
+										icon={Trash2}
+										onPress={remove}
+									/>
+								</View>
+							)}
+						</>
 					)}
 				</ScrollView>
 				<View style={{ flexDirection: "row", paddingVertical: 9 }}>
-					{tools.map(([label, Icon]) => {
-						const color = tool === label ? accent : muted;
-						return (
-							<Pressable
-								key={label}
-								accessibilityRole="tab"
-								accessibilityState={{ selected: tool === label }}
-								accessibilityLabel={label}
-								onPress={() => {
-									switchTo(label);
-								}}
-								style={({ pressed }) => ({
-									alignItems: "center",
-									flex: 1,
-									gap: 5,
-									minHeight: 50,
-									justifyContent: "center",
-									opacity: pressed ? 0.55 : 1,
-								})}
-							>
-								<Icon color={color} size={21} strokeWidth={1.7} />
-								<Text style={[s.body, { color, fontSize: 11 }]}>{label}</Text>
-							</Pressable>
-						);
-					})}
+					<Pressable
+						accessibilityRole="button"
+						accessibilityLabel="All tools"
+						disabled={!!proposal}
+						onPress={() => setGrid(!grid)}
+						style={{
+							width: 48,
+							alignItems: "center",
+							justifyContent: "center",
+							gap: 5,
+						}}
+					>
+						<LayoutGrid
+							color={proposal ? "#565c5c" : grid ? accent : muted}
+							size={21}
+						/>
+						<Text style={[s.note, { fontSize: 11 }]}>Tools</Text>
+					</Pressable>
+					<ScrollView
+						horizontal
+						showsHorizontalScrollIndicator={false}
+						contentContainerStyle={{ flexGrow: 1 }}
+					>
+						{tools.map(([label, Icon]) => {
+							const color = tool === label ? accent : muted;
+							return (
+								<Pressable
+									key={label}
+									accessibilityRole="tab"
+									accessibilityState={{ selected: tool === label }}
+									accessibilityLabel={label}
+									onPress={() => {
+										switchTo(label);
+									}}
+									style={({ pressed }) => ({
+										alignItems: "center",
+										flex: 1,
+										gap: 5,
+										minHeight: 50,
+										minWidth: 66,
+										justifyContent: "center",
+										opacity: pressed ? 0.55 : 1,
+									})}
+								>
+									<Icon color={color} size={21} strokeWidth={1.7} />
+									<Text style={[s.body, { color, fontSize: 11 }]}>{label}</Text>
+								</Pressable>
+							);
+						})}
+					</ScrollView>
 				</View>
 			</View>
 		</KeyboardAvoidingView>

@@ -178,7 +178,9 @@ function Handle({
 					<View
 						{...handlers.panHandlers}
 						hitSlop={14}
-						accessibilityLabel="Drag selected text"
+						accessibilityLabel={
+							node.paint.kind === "rect" ? "Drag shape" : "Drag selected text"
+						}
 						style={{
 							position: "absolute",
 							left: (drag?.x ?? node.x) * scale,
@@ -187,7 +189,11 @@ function Handle({
 							height: node.height * scale,
 
 							borderColor: accent,
-							backgroundColor: drag ? "#b9aeff44" : "transparent",
+							backgroundColor: drag
+								? node.paint.kind === "rect"
+									? node.paint.color
+									: "#b9aeff44"
+								: "transparent",
 							transform: [{ rotate: (node.rotation ?? 0) + "deg" }],
 						}}
 					>
@@ -311,6 +317,28 @@ export function Lettering({
 			<Text style={s.note}>
 				Drag the outlined text. Snap to margins, thirds and center.
 			</Text>
+			<ScrollView horizontal showsHorizontalScrollIndicator={false}>
+				{(
+					[
+						["display", "Geist Bold", "Bold"],
+						["regular", "Geist", "Geist"],
+						["serif", "Instrument Serif", "Serif"],
+						["mono", "Plex Mono", "Mono"],
+						["pixel", "Geist Pixel", "Pixel"],
+						["signature", "Yellowtail", undefined],
+					] as const
+				).map(([font, name, face]) => (
+					<Button
+						key={font}
+						label={name}
+						face={face}
+						selected={type.font === font}
+						onPress={() =>
+							edit({ ...type, font, tracking: 0, lineHeight: 1.18 })
+						}
+					/>
+				))}
+			</ScrollView>
 			<Field
 				accessibilityLabel="Selected text"
 				value={input}
@@ -339,10 +367,11 @@ export function Lettering({
 						onPress={() => edit({ ...type, align })}
 					/>
 				))}
-				{["#ffffff", "#131311", "#ffe036", "#ff643e"].map((color, i) => (
+				{swatches.map(([name, color]) => (
 					<Button
 						key={color}
-						label={["White", "Black", "Yellow", "Red"][i]!}
+						label={name}
+						swatch={color}
 						selected={layer.color === color}
 						onPress={() => edit(type, input, color)}
 					/>
@@ -367,6 +396,165 @@ export function Lettering({
 					label="Apply"
 					onPress={save}
 				/>
+			</View>
+		</View>
+	);
+}
+
+const { default: Slider } =
+	require("@react-native-community/slider") as typeof import("@react-native-community/slider");
+const swatches = [
+	["Snow", "#fffdf6"],
+	["Ink", "#101820"],
+	["Jade", "#046453"],
+	["Mint", "#88edbf"],
+	["Coral", "#fc7356"],
+	["Sun", "#ffda58"],
+	["Cobalt", "#284bac"],
+	["Lilac", "#cbbeff"],
+] as const;
+export function Shapes({
+	doc,
+	id,
+	select,
+	change,
+	save,
+	cancel,
+	uuid,
+}: Props & {
+	select: (id: string) => void;
+	save: () => void;
+	cancel: () => void;
+	uuid: () => string;
+}) {
+	const canvas = doc.canvas,
+		scene = doc.scene,
+		page = scene?.pages[0];
+	if (!canvas || !scene || !page)
+		return <Text style={s.note}>Apply a design first.</Text>;
+	const shapes = scene.nodes.filter(
+		(n) => n.paint.kind === "rect" && !n.hidden && page.children.includes(n.id),
+	);
+	const node = shapes.find((n) => n.id === id);
+	function add() {
+		if (!canvas || !scene || !page || page.children.length >= 128) return;
+		const n: SceneNode = {
+			id: uuid(),
+			x: Math.round(canvas.width * 0.25),
+			y: Math.round(canvas.height * 0.4),
+			width: Math.round(canvas.width * 0.5),
+			height: Math.round(canvas.height * 0.2),
+			paint: { kind: "rect", color: accent },
+		};
+		change({
+			...doc,
+			scene: {
+				...scene,
+				nodes: [...scene.nodes, n],
+				pages: scene.pages.map((p) =>
+					p === page ? { ...p, children: [...p.children, n.id] } : p,
+				),
+			},
+		});
+		select(n.id);
+	}
+	function resize(key: "width" | "height" | "opacity", v: number) {
+		if (!node || !canvas) return;
+		const next = { ...node, [key]: key === "opacity" ? v : Math.round(v) };
+		const b = transform(next);
+		if (b.width > canvas.width || b.height > canvas.height) return;
+		const { x, y } = place(
+			next,
+			canvas.width,
+			canvas.height,
+			0,
+			(node.width - next.width) / 2,
+			(node.height - next.height) / 2,
+			0,
+		);
+		change(update(doc, { ...next, x, y }));
+	}
+	return (
+		<View style={{ gap: 6 }}>
+			<ScrollView horizontal showsHorizontalScrollIndicator={false}>
+				<Button
+					label="+ Rectangle"
+					disabled={page.children.length >= 128}
+					onPress={add}
+				/>
+				{shapes.map((n, i) => (
+					<Button
+						key={n.id}
+						selected={n === node}
+						label={
+							n.width === canvas.width && n.height === canvas.height
+								? "Backdrop " + (i + 1)
+								: "Shape " + (i + 1)
+						}
+						onPress={() => select(n.id)}
+					/>
+				))}
+			</ScrollView>
+			{node && node.paint.kind === "rect" && (
+				<>
+					<Text style={s.note}>
+						Drag the outline to move. Shrink a full backdrop first.
+					</Text>
+					<ScrollView horizontal showsHorizontalScrollIndicator={false}>
+						{swatches.map(([name, color]) => (
+							<Button
+								key={name}
+								label={name}
+								swatch={color}
+								selected={
+									node.paint.kind === "rect" && node.paint.color === color
+								}
+								onPress={() =>
+									change(
+										update(doc, { ...node, paint: { kind: "rect", color } }),
+									)
+								}
+							/>
+						))}
+					</ScrollView>
+					{(["width", "height", "opacity"] as const).map((k) => (
+						<View key={k} style={s.row}>
+							<Text style={[s.label, { width: 68 }]}>{k}</Text>
+							<Slider
+								accessibilityLabel={"Shape " + k}
+								style={{ flex: 1, height: 44 }}
+								minimumTrackTintColor={accent}
+								thumbTintColor={accent}
+								minimumValue={k === "opacity" ? 0 : 1}
+								maximumValue={k === "opacity" ? 1 : canvas[k]}
+								value={node[k] ?? 1}
+								onValueChange={(v) => resize(k, v)}
+							/>
+						</View>
+					))}
+					<Button
+						label="Remove shape"
+						kind="danger"
+						onPress={() => {
+							change({
+								...doc,
+								scene: {
+									...scene,
+									nodes: scene.nodes.filter((n) => n !== node),
+									pages: scene.pages.map((p) => ({
+										...p,
+										children: p.children.filter((child) => child !== id),
+									})),
+								},
+							});
+							select("");
+						}}
+					/>
+				</>
+			)}
+			<View style={s.row}>
+				<Button grow label="Cancel" onPress={cancel} />
+				<Button grow kind="primary" label="Apply" onPress={save} />
 			</View>
 		</View>
 	);

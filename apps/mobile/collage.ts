@@ -182,7 +182,7 @@ export function collage(
 		h = b * scale;
 	const nodes: NonNullable<Project["scene"]>["nodes"] = [],
 		layers: Project["layers"] = [];
-	const paper = layout === 2 ? "#151413" : layout === 1 ? "#ebe5d8" : "#faf9f6";
+	const paper = layout === 2 ? "#0c1921" : layout === 1 ? "#f5eee3" : "#faf9f6";
 	const ink = layout === 2 ? "#fffaf0" : "#191815";
 	nodes.push({
 		id: key(4),
@@ -340,9 +340,9 @@ export function collage(
 					font === "mono"
 						? ink
 						: layout === 1
-							? "#a73613"
+							? "#793a25"
 							: layout === 2
-								? "#ffcf42"
+								? "#91e8c2"
 								: ink,
 			},
 		});
@@ -471,4 +471,104 @@ export async function saveCollage(
 		for (const { asset } of inputs)
 			if (!kept.has(asset.id)) await discard(session, asset);
 	}
+}
+
+// Visible frames are derived from the untouched hidden slot, never the last zoom.
+export function reframe(
+	doc: Project,
+	index: number,
+	box: { x: number; y: number; width: number; height: number },
+	x: number,
+	y: number,
+	zoom: number,
+	fit = false,
+): Project {
+	const photos = slots(doc),
+		source = photos[index],
+		layer = doc.layers[photos.length + index];
+	check(
+		source &&
+			layer?.content.kind === "media" &&
+			source.assetId === layer.content.assetId &&
+			doc.scene,
+		"missing slot",
+	);
+	const { recipe, aspect } = source;
+	const crop = recipe.geometry?.crop;
+	const ratio =
+		crop?.ratio ?? (aspect * (crop?.width ?? 1)) / (crop?.height ?? 1);
+	const width = fit
+		? Math.max(1, Math.round(Math.min(box.width, box.height * ratio)))
+		: box.width;
+	const height = fit
+		? Math.max(1, Math.round(Math.min(box.height, box.width / ratio)))
+		: box.height;
+	const frame = framing(
+		ratio,
+		width / height,
+		{ x: 0.5, y: 0.5 },
+		Math.max(1, Math.min(4, zoom)),
+	);
+	frame.x = (1 - frame.width) * Math.max(0, Math.min(1, x));
+	frame.y = (1 - frame.height) * Math.max(0, Math.min(1, y));
+	const photo = fit ? recipe : framed(recipe, aspect, frame);
+	return {
+		...doc,
+		scene: {
+			...doc.scene,
+			nodes: doc.scene.nodes.map((n) =>
+				n.id === layer.id
+					? {
+							...n,
+							x: box.x + Math.round((box.width - width) / 2),
+							y: box.y + Math.round((box.height - height) / 2),
+							width,
+							height,
+						}
+					: n,
+			),
+		},
+		layers: doc.layers.map((l) =>
+			l === layer ? { ...layer, content: { ...layer.content, photo } } : l,
+		),
+	};
+}
+
+// Recover controls from saved geometry without adding another persistent crop.
+export function frameSettings(
+	doc: Project,
+	index: number,
+	box: { width: number; height: number },
+) {
+	const photos = slots(doc),
+		source = photos[index],
+		layer = doc.layers[photos.length + index];
+	check(source && layer?.content.kind === "media", "missing slot");
+	const bounds = doc.scene?.nodes.find((n) => n.id === layer.id);
+	const crop = layer.content.photo?.geometry?.crop;
+	if (!crop || bounds?.width !== box.width || bounds.height !== box.height)
+		return { fit: true, x: 0.5, y: 0.5, zoom: 1 };
+	const g = source.recipe.geometry;
+	const base = framed(source.recipe, source.aspect, {
+		x: 0,
+		y: 0,
+		width: 1,
+		height: 1,
+	}).geometry.crop;
+	let x = (crop.x - base.x) / base.width,
+		y = (crop.y - base.y) / base.height,
+		w = crop.width / base.width,
+		h = crop.height / base.height;
+	if (g?.flipX) x = 1 - x - w;
+	if (g?.flipY) y = 1 - y - h;
+	const turns = ((((g?.rotation ?? 0) % 360) + 360) % 360) / 90;
+	for (let i = 0; i < turns; i++) [x, y, w, h] = [1 - y - h, x, h, w];
+	const position = (start: number, size: number) =>
+		size >= 0.999999 ? 0.5 : Math.max(0, Math.min(1, start / (1 - size)));
+	return {
+		fit: false,
+		x: position(x, w),
+		y: position(y, h),
+		zoom: Math.max(1, Math.min(4, 1 / Math.max(w, h))),
+	};
 }

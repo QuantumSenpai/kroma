@@ -35,7 +35,6 @@ import {
 	accent,
 	coral,
 	ink,
-	paper,
 	styles as s,
 } from "./ui.tsx";
 import { Studio } from "./Studio.tsx";
@@ -124,8 +123,8 @@ function Welcome({ enter }: { enter: (session: Session) => void }) {
 				}
 			}
 			const active = await spaces.open(wid);
- await cleanup(active);
- enter(active);
+			await cleanup(active);
+			enter(active);
 		} catch {
 			principal = null;
 			client = undefined;
@@ -150,12 +149,7 @@ function Welcome({ enter }: { enter: (session: Session) => void }) {
 			>
 				<Reveal>
 					<View style={s.bar}>
-						<View style={s.row}>
-							<Mark size={32} />
-							<Text style={[s.strong, { fontSize: 29, letterSpacing: -1.2 }]}>
-								kroma
-							</Text>
-						</View>
+						<Text style={s.label}>Kroma</Text>
 						<Text style={s.label}>Photo studio</Text>
 					</View>
 				</Reveal>
@@ -193,42 +187,34 @@ function Welcome({ enter }: { enter: (session: Session) => void }) {
 					</View>
 				) : (
 					<Reveal delay={90}>
-						<View style={{ marginVertical: 10 }}>
-							<View
+						<View
+							style={{
+								alignItems: "center",
+								justifyContent: "center",
+								height: 285,
+							}}
+						>
+							<Image
+								source={require("./art/foreground.png")}
 								style={{
-									backgroundColor: accent,
+									width: 400,
+									height: 400,
 									position: "absolute",
-									top: 0,
-									bottom: 0,
-									left: 6,
-									right: 6,
-									transform: [{ rotate: "-6deg" }],
+									top: -108,
 								}}
+								accessible={false}
 							/>
-							<View
+							<Text
 								style={{
-									backgroundColor: paper,
-									padding: 12,
-									transform: [{ rotate: "3deg" }],
+									fontFamily: "Serif",
+									fontSize: 76,
+									letterSpacing: -3.5,
+									marginTop: 185,
+									color: "#fffaf2",
 								}}
 							>
-								<Image
-									source={require("./art/ridge.png")}
-									style={{
-										width: "100%",
-										height: undefined,
-										aspectRatio: 1.58,
-									}}
-								/>
-								<View style={[s.bar, { minHeight: 40, paddingTop: 8 }]}>
-									<Text
-										style={{ fontFamily: "Serif", fontSize: 29, color: ink }}
-									>
-										Afterlight
-									</Text>
-									<Text style={[s.label, { color: ink }]}>01 / 04</Text>
-								</View>
-							</View>
+								kroma<Text style={{ color: accent }}>.</Text>
+							</Text>
 						</View>
 					</Reveal>
 				)}
@@ -334,7 +320,7 @@ export default function App() {
 	async function leave() {
 		const spaces = await store;
 		spaces?.lock();
- engine?.clear();
+		engine?.clear();
 		principal = null;
 		const previous = client;
 		client = undefined;
