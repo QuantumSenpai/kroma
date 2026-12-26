@@ -28,6 +28,7 @@ type Props = {
 	session: Session;
 	item: State | { id: string; revision: number };
 	before?: boolean;
+	cropRef?: Ref<(page?: State["document"]) => void>;
 	slot?: number;
 	floating?: string;
 	small?: boolean;
@@ -41,6 +42,8 @@ export function Preview(props: Props) {
 }
 function Frame(props: Props) {
 	const { item, session, small, before, cropRatio } = props;
+	const [crop, setCrop] = useState<State["document"]>();
+	useImperativeHandle(props.cropRef, () => setCrop, []);
 	const [draft, setDraft] = useState<PhotoRecipe>();
 	const surface = useRef<{
 		draft(value: string, revision: number): Promise<void>;
@@ -109,9 +112,10 @@ function Frame(props: Props) {
 	if (failed) return <Text style={s.note}>Preview unavailable</Text>;
 	if (!state) return <ActivityIndicator color={accent} />;
 	const doc =
-		draft && photos.length
+		crop ??
+		(draft && photos.length
 			? gradeSlot(state.document, props.slot ?? 0, draft)
-			: state.document;
+			: state.document);
 	const spec = frameSpec(doc, before, photos.length ? undefined : draft);
 	if (!Surface || !id || !spec)
 		return (
@@ -146,9 +150,16 @@ function Frame(props: Props) {
 									(n) => !("id" in n && n.id === props.floating),
 								)
 							: spec.nodes,
+						framing: !!crop && !before,
 						revision: state.revision,
 						small,
-						edge: small ? (props.contain ? 420 : 220) : draft ? 720 : 800,
+						edge: small
+							? props.contain
+								? 420
+								: 220
+							: draft || (crop && !before)
+								? 720
+								: 800,
 						guides: props.guides
 							? state.document.scene?.pages[0]?.safe
 							: undefined,

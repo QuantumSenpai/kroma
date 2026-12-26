@@ -205,7 +205,11 @@
                                 "signature",
                                 "serif",
                                 "regular",
-                                "pixel"
+                                "pixel",
+                                "manrope",
+                                "spacegrotesk",
+                                "dmserifdisplay",
+                                "bebasneue"
                               ]
                             },
                             "size": {

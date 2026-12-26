@@ -284,7 +284,7 @@ private fun text(canvas:Canvas,node:JSONObject,paint:Paint) {
 
 internal fun render(bitmap:Bitmap,spec:JSONObject,load:((String,Int)->Bitmap)?=null):Bitmap = timed("render") {
   val edge=spec.optInt("edge",800).coerceIn(64,1600)
-  val src=scaled(bitmap,edge)
+  val src=if (spec.optBoolean("framing") && edge==720) bitmap else scaled(bitmap,edge)
   val recipe=spec.optJSONObject("recipe")
   val nodes=spec.optJSONArray("nodes")
   if(nodes==null) {
@@ -334,7 +334,21 @@ internal fun render(bitmap:Bitmap,spec:JSONObject,load:((String,Int)->Bitmap)?=n
       "photo" -> {
         val params=n.optJSONObject("recipe")
         val input=if(n.has("assetId")) requireNotNull(load)(n.getString("assetId"),edge) else src
-        val base=transform(input,params?.optJSONObject("geometry"))
+        val geometry=params?.optJSONObject("geometry")
+        val crop=geometry?.optJSONObject("crop")
+        // Simple live crops can sample the cached image directly into the clipped cell.
+        if (spec.optBoolean("framing") && edge==720 && crop!=null && !crop.has("ratio") &&
+            geometry.optInt("rotation")==0 && !geometry.optBoolean("flipX") && !geometry.optBoolean("flipY") &&
+            colors(params,false,input.height)==null) {
+          val dw=width/crop.getDouble("width").toFloat()
+          val dh=height/crop.getDouble("height").toFloat()
+          val x=-dw*crop.getDouble("x").toFloat()
+          val y=-dh*crop.getDouble("y").toFloat()
+          canvas.drawBitmap(input,null,RectF(x,y,x+dw,y+dh),paint)
+          canvas.restore()
+          continue
+        }
+        val base=transform(input,geometry)
         val layer=grade(base,params)
         if (base !== input && base !== layer) base.recycle()
         canvas.drawBitmap(layer,null,RectF(0f,0f,width,height),paint)

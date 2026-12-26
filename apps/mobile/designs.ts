@@ -317,14 +317,17 @@ export function composePage(
 		if (!text.trim()) return;
 		const {
 			align = "left",
-			font = family === "Margin"
-				? "serif"
-				: family === "Signal"
-					? "pixel"
-					: family === "Negative Space"
-						? "regular"
-						: "display",
-			tracking = -1,
+			font = (
+				{
+					Margin: "dmserifdisplay",
+					Signal: "spacegrotesk",
+					"Contact Sheet": "serif",
+					"Negative Space": "dmserifdisplay",
+					Masthead: "bebasneue",
+					Sleeve: "manrope",
+				} as const
+			)[family],
+			tracking = font === "bebasneue" ? 1 : font === "dmserifdisplay" ? 0 : -1,
 			lineHeight,
 			valign = "center",
 			max = 256,
@@ -341,7 +344,13 @@ export function composePage(
 				align,
 				size,
 				tracking,
-				lineHeight: lineHeight ?? (font === "display" ? 0.95 : 1.22),
+				lineHeight:
+					lineHeight ??
+					(font === "display" || font === "bebasneue"
+						? 0.95
+						: font === "mono" || font === "serif"
+							? 1.22
+							: 1.08),
 			};
 			const layout = layoutText(text, style, n.width, n.height);
 			check(

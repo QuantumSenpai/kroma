@@ -23,6 +23,7 @@ test("six families, four slide styles, four destinations, two source directions 
 }) => {
 	const { s, p, close, restart } = await fixture();
 	onTestFinished(close);
+	const seen = new Set<string>();
 	let index = 0;
 	for (const aspect of [1.5, 2 / 3]) {
 		const width = Math.round(180 * aspect);
@@ -60,6 +61,9 @@ test("six families, four slide styles, four destinations, two source directions 
 								: collections[family][2],
 						};
 						const poster = composePage(photo.document, family, opts);
+						for (const n of poster.scene?.nodes ?? [])
+							if (n.paint.kind === "layer" && n.paint.type)
+								seen.add(n.paint.type.font);
 						const marked = signed(poster);
 						expect(signature(marked)).toBe("Kyzenn");
 						expect(frameSpec(marked)?.nodes?.at(-1)?.kind).toBe("text");
@@ -120,6 +124,8 @@ test("six families, four slide styles, four destinations, two source directions 
 		...opts,
 		fit: true,
 	});
+	for (const font of ["dmserifdisplay", "bebasneue", "manrope", "spacegrotesk"])
+		expect(seen.has(font)).toBe(true);
 	expect(fitsWhole(ProjectDocument.parse(whole))).toBe(true);
 	expect(page.layers.filter((l) => l.content.kind === "text")).toHaveLength(1);
 	for (const text of ["⭐", "W".repeat(4100)])

@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from "react";
+import { useRef, useState, useMemo, useEffect } from "react";
 import { ScrollView, View, Text, Pressable } from "react-native";
 import type { Project, Session } from "../../packages/offline/workspace.ts";
 import type { State } from "../../packages/offline/projects.ts";
@@ -65,14 +65,18 @@ export function Layouts({
 				{photos.length} photos ·{" "}
 				{best < 0 ? "Edit copy" : "Best fit · " + layouts[best]}
 			</Text>
-			<View style={s.row}>
+			<ScrollView
+				horizontal
+				contentContainerStyle={{ gap: 10 }}
+				showsHorizontalScrollIndicator={false}
+			>
 				{layouts.map((name, i) => (
 					<Pressable
 						key={name}
 						accessibilityRole="button"
 						accessibilityState={{ selected: i === layout }}
 						onPress={() => choose(i)}
-						style={{ flex: 1, gap: 5 }}
+						style={{ width: 100, gap: 5 }}
 					>
 						<View
 							style={{
@@ -105,7 +109,7 @@ export function Layouts({
 						</Text>
 					</Pressable>
 				))}
-			</View>
+			</ScrollView>
 			<ScrollView horizontal showsHorizontalScrollIndicator={false}>
 				{["1:1", "4:5", "9:16", "16:9"].map((label, i) => (
 					<Button
@@ -169,6 +173,7 @@ export function PhotoFrames({
 	page,
 	slot,
 	choose,
+	drag,
 	change,
 	save,
 	cancel,
@@ -177,6 +182,7 @@ export function PhotoFrames({
 	page: Project;
 	slot: number;
 	choose: (index: number) => void;
+	drag: (p: Project) => void;
 	change: (p: Project) => void;
 	save: () => void;
 	cancel: () => void;
@@ -203,11 +209,21 @@ export function PhotoFrames({
 	>({});
 	const defaults = { x: 0.5, y: 0.5, zoom: 1, fit: false };
 	const value = settings[slot] ?? frameSettings(doc, slot, boxes[slot]!);
+	const sliding = useRef(false);
 	function update(next: typeof value) {
-		set({ ...settings, [slot]: next });
-		change(
-			reframe(page, slot, boxes[slot]!, next.x, next.y, next.zoom, next.fit),
+		const image = reframe(
+			page,
+			slot,
+			boxes[slot]!,
+			next.x,
+			next.y,
+			next.zoom,
+			next.fit,
 		);
+		// Keep the settings panel and rest of the editor out of the slider's frame loop.
+		if (sliding.current) return drag(image);
+		set({ ...settings, [slot]: next });
+		change(image);
 	}
 	return (
 		<View style={{ gap: 4 }}>
@@ -250,7 +266,14 @@ export function PhotoFrames({
 							value={value[key]}
 							minimumTrackTintColor={accent}
 							thumbTintColor={accent}
+							onSlidingStart={() => {
+								sliding.current = true;
+							}}
 							onValueChange={(n) => update({ ...value, [key]: n })}
+							onSlidingComplete={(n) => {
+								sliding.current = false;
+								update({ ...value, [key]: n });
+							}}
 						/>
 					</View>
 				))}

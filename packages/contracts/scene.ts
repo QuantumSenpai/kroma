@@ -61,7 +61,18 @@ export function parseSvg(source: string) {
 		return { width: Number(root[1]), height: Number(root[2]), shapes };
 }
 const typography = object({
-	font: z.enum(["display", "mono", "signature", "serif", "regular", "pixel"]),
+	font: z.enum([
+		"display",
+		"mono",
+		"signature",
+		"serif",
+		"regular",
+		"pixel",
+		"manrope",
+		"spacegrotesk",
+		"dmserifdisplay",
+		"bebasneue",
+	]),
 	size: z.int().min(4).max(256),
 	tracking: z.number().min(-1).max(64).optional(),
 	lineHeight: z.number().min(0.8).max(3).optional(),

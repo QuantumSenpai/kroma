@@ -1,3 +1,4 @@
+import { ProjectDocument } from "../packages/contracts/media.ts";
 import { test, expect } from "vitest";
 import { fixture } from "./fixture.ts";
 import { chart, testPng } from "./photo-fixture.ts";
@@ -7,6 +8,7 @@ import {
 	reframe,
 	frameSettings,
 	layouts,
+	layoutIndex,
 	gradeSlot,
 	signature,
 	slots,
@@ -111,6 +113,35 @@ test("multi-import is atomic, grades stay with slots, export and undo keep both 
 					"A weekend away",
 				);
 				expect(slots(page)).toHaveLength(count);
+				expect(layoutIndex(ProjectDocument.parse(page))).toBe(i);
+				const { scene, canvas } = page;
+				if (!scene || !canvas) throw new Error("Expected a collage canvas");
+				const visible = page.layers.slice(count, 2 * count);
+				const boxes = scene.nodes.filter(
+					(n) => !n.hidden && visible.some((l) => l.id === n.id),
+				);
+				expect(boxes).toHaveLength(count);
+				for (const [j, b] of boxes.entries()) {
+					expect(
+						b.width > 0 &&
+							b.height > 0 &&
+							b.x >= 0 &&
+							b.y >= 0 &&
+							b.x + b.width <= canvas.width &&
+							b.y + b.height <= canvas.height,
+					).toBe(true);
+					expect(
+						boxes
+							.slice(0, j)
+							.some(
+								(a) =>
+									a.x < b.x + b.width &&
+									b.x < a.x + a.width &&
+									a.y < b.y + b.height &&
+									b.y < a.y + a.height,
+							),
+					).toBe(false);
+				}
 				expect(
 					frameSpec(page)?.nodes?.filter((n) => n.kind === "photo"),
 				).toHaveLength(count);

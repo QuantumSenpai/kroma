@@ -320,6 +320,10 @@ export function Lettering({
 			<ScrollView horizontal showsHorizontalScrollIndicator={false}>
 				{(
 					[
+						["manrope", "Manrope", undefined],
+						["dmserifdisplay", "DM Serif Display", undefined],
+						["spacegrotesk", "Space Grotesk", undefined],
+						["bebasneue", "Bebas Neue", undefined],
 						["display", "Geist Bold", "Bold"],
 						["regular", "Geist", "Geist"],
 						["serif", "Instrument Serif", "Serif"],

@@ -65,3 +65,5 @@ R1 recovery result · Android Gallery uses verified native point adjustments and
 07J studio editing · Reuse scene nodes and transactional revisions. Pair each of up to six originals with a visible crop. Use per-slot recipes and bounded native preview. Add a movable, removable handwritten Kyzenn layer and snapping guides. Pin export actions inside safe area.
 
 07J interaction refresh · Preserve original slot recipes during independent framing. Draft shapes and typography use scene nodes with Apply and Cancel. Keep historic font offsets stable and native preview aligned with export.
+
+07J follow-up · Keep existing layout identifiers and font offsets. Coalesce active crop previews, refine the final position and retain the original for export.

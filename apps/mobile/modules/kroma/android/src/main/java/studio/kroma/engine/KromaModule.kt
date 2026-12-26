@@ -331,6 +331,8 @@ class KromaView(context: Context, app: AppContext) : ExpoView(context, app) {
     frame = null
     super.onDetachedFromWindow()
   }
+  private fun sameDrag(spec: JSONObject) = spec.optInt("edge")==720 &&
+    latest?.optInt("edge")==720 && spec.optBoolean("framing")==latest?.optBoolean("framing")
   private fun schedule() {
     if(active || !isAttachedToWindow) return
     val spec = latest ?: return
@@ -338,7 +340,7 @@ class KromaView(context: Context, app: AppContext) : ExpoView(context, app) {
     val version = generation
     val worker = if(spec.optBoolean("small")) Frames.thumbs else Frames.worker
     worker.execute {
-      if (version != generation || spec !== latest) {
+      if (version != generation || (spec !== latest && !sameDrag(spec))) {
         main.post { active = false; schedule() }
         return@execute
       }
@@ -348,7 +350,7 @@ class KromaView(context: Context, app: AppContext) : ExpoView(context, app) {
         val edge = spec.optInt("edge",800)
         val sample = if (count > 1 && edge >= 720) min(max(800,edge),sqrt(5000000.0/count).toInt()) else edge
         val source = if(spec.optBoolean("overlay")) Bitmap.createBitmap(1,1,Bitmap.Config.ARGB_8888) else Frames.load(appContext,spec,sample)
-        if (version == generation && spec === latest) render(source,spec) { id,_ ->
+        if (version == generation && (spec === latest || sameDrag(spec))) render(source,spec) { id,_ ->
           val asset=spec.getJSONObject("sources").getJSONObject(id)
           Frames.load(appContext,asset,sample)
         } else null
@@ -356,8 +358,7 @@ class KromaView(context: Context, app: AppContext) : ExpoView(context, app) {
       main.post {
         active = false
         // Drop superseded queued values. Never starve a drag whose render lasts longer than one input interval.
-        val sameDrag = !spec.optBoolean("small") && spec.optInt("edge") == 720 && latest?.optInt("edge")==spec.optInt("edge")
-        if(version == generation && isAttachedToWindow && (spec === latest || sameDrag)) {
+        if(version == generation && isAttachedToWindow && (spec === latest || sameDrag(spec))) {
           if(image != null) {
             frame = image
             cover = spec.optBoolean("cover")

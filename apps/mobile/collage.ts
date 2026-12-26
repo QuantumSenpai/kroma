@@ -23,12 +23,21 @@ import { layoutText } from "../../packages/offline/graphics/text.ts";
 import { inkFor, framed, framing } from "./designs.ts";
 
 export type Slot = { assetId: string; recipe: PhotoRecipe; aspect: number };
-export const layouts = ["Grid", "Spotlight", "Filmstrip"] as const;
+export const layouts = [
+	"Grid",
+	"Spotlight",
+	"Filmstrip",
+	"Sidebar",
+	"Rows",
+	"Columns",
+	"Mosaic",
+] as const;
 const prefix = "00000007-0001-4000-8000-";
 const key = (i: number) => prefix + String(i).padStart(12, "0");
+const layoutId = (i: number) => key(i < 3 ? i : 100 + i);
 export function layoutIndex(doc: Project) {
 	const page = doc.scene?.pages[0]?.id;
-	return layouts.findIndex((_, i) => page === key(i));
+	return layouts.findIndex((_, i) => page === layoutId(i));
 }
 export function slots(doc: Project): Slot[] {
 	if (layoutIndex(doc) < 0) return [];
@@ -254,7 +263,51 @@ export function collage(
 			);
 		}
 	}
-	if (layout === 2) {
+	if (layout === 3) {
+		const hero = Math.round(width * (count > 4 ? 0.48 : 0.61));
+		photo(0, pad, top, hero, height);
+		const rows = count > 4 ? 2 : count - 1;
+		let start = 1;
+		for (let r = 0; r < rows; r++) {
+			const n = Math.ceil((count - start) / (rows - r));
+			const y = Math.round(((height + gap) * r) / rows);
+			row(
+				start,
+				n,
+				pad + hero + gap,
+				top + y,
+				width - hero - gap,
+				Math.round(((height + gap) * (r + 1)) / rows) - y - gap,
+			);
+			start += n;
+		}
+	} else if (layout === 4) {
+		for (let i = 0; i < count; i++) {
+			const y = Math.round(((height + gap) * i) / count);
+			photo(
+				i,
+				pad,
+				top + y,
+				width,
+				Math.round(((height + gap) * (i + 1)) / count) - y - gap,
+			);
+		}
+	} else if (layout === 5) {
+		row(0, count, pad, top, width, height);
+	} else if (layout === 6) {
+		const rows = Math.ceil(count / 2);
+		for (let r = 0; r < rows; r++) {
+			const y = Math.round(((height + gap) * r) / rows);
+			const rh = Math.round(((height + gap) * (r + 1)) / rows) - y - gap;
+			const paired = r * 2 + 1 < count;
+			const split = paired
+				? Math.round((width - gap) * (r % 2 ? 0.62 : 0.38))
+				: width;
+			photo(2 * r, pad, top + y, split, rh);
+			if (paired)
+				photo(2 * r + 1, pad + split + gap, top + y, width - split - gap, rh);
+		}
+	} else if (layout === 2) {
 		// Offset each strip and alternate tall and short frames.
 		const columns = count <= 3 ? count : count === 4 ? 2 : 3;
 		const columnWidth = Math.floor((width + gap) / columns) - gap;
@@ -360,7 +413,7 @@ export function collage(
 				version: 1,
 				nodes,
 				pages: [
-					{ id: key(layout), safe: 48, children: nodes.map((n) => n.id) },
+					{ id: layoutId(layout), safe: 48, children: nodes.map((n) => n.id) },
 				],
 			},
 		},

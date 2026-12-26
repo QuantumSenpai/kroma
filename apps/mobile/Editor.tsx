@@ -94,8 +94,10 @@ export function Editor({
 	const [exporting, setExporting] = useState(false);
 	const draft = useRef(false);
 	const status = useRef<(value: boolean) => void>(null);
+	const cropPreview = useRef<((page?: Project) => void) | null>(null);
 	const surface = useRef<((p?: PhotoRecipe) => void) | null>(null);
 	function preview(next?: PhotoRecipe) {
+		cropPreview.current?.();
 		surface.current?.(next);
 		if (!!next !== draft.current) {
 			draft.current = !!next;
@@ -350,6 +352,7 @@ export function Editor({
 					<Preview
 						session={session}
 						item={proposal ? { ...item, document: proposal } : item}
+						cropRef={cropPreview}
 						guides={!!proposal && tool === "Design"}
 						before={before}
 						slot={slot}
@@ -522,7 +525,11 @@ export function Editor({
 										page={page}
 										slot={slot}
 										choose={choosePhoto}
-										change={show}
+										drag={(next) => cropPreview.current?.(next)}
+										change={(next) => {
+											cropPreview.current?.();
+											show(next);
+										}}
 										save={() => commit(page)}
 										cancel={() => switchTo("Adjust")}
 									/>

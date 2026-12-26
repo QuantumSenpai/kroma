@@ -1,5 +1,11 @@
 # Kroma · session recovery
 
+2026-12-26T07:09:30Z · 07J · Authorized main push and one Free personal APK. Remote a5b328e, latest code 5 finished, Android 5/15 used. Next bump 0.1.5 (6), verify archive and tests, push then submit without waiting.
+
+2026-12-26T07:06:29Z · 07J · [Collage follow-up](verification/07-collage-motion.md) · 55 tests, typecheck, lint with warnings, signed local build and emulator drag checked. studioCheck stopped. Next verify on handset with compatible signer when authorized. No push or cloud build.
+
+2026-12-26T06:37:03Z · 07J · STOP. License whitespace check corrected, archive reverified. Pushed main a5b328e, personal Free 0.1.4 (5) submitted once using existing signer. [Monitor preview](https://expo.dev/accounts/kyzenn/projects/kroma-android/builds/958ab742-fb33-4172-a1e4-a2af559bdd5b). User monitors. No retry.
+
 2026-12-26T06:36:20Z · 07J · 0.1.4 (5) personal preview preflight passed. Next push reviewed main then submit one free APK. Check remote list before any retry.
 
 2026-12-26T06:32:48Z · 07J · [Interaction refresh](verification/07-interaction-refresh.md) local only. 55 tests passed, ARM64 signed local package verified on studioCheck, emulator stopped. No cloud build. Next compare personal signing and version before any authorized OPPO update. Never replace phone data with local signer.
@@ -509,3 +515,9 @@ Post-interruption review complete. Confirmed 13 modified and 5 untracked paths, 
 2026-12-26T06:31:16Z · 07J · Repackage and TS failed at App.tsx missing closing Text. Fixed. Retry offline package and checks.
 
 2026-12-26T06:35:11Z · 07J publishing · User authorized main push and one free personal preview. Next verify remote versions, archive, signer reuse and checks before push and submission.
+
+2026-12-26T06:59:34Z · 07J collage follow-up · main a5b328e plus handoff. Plan remove preview starvation, add layouts across four existing ratios, template typefaces. Next verify licensed inputs, test bounds, build isolated APK and check live drags.
+
+2026-12-26T07:01:08Z · 07J · Four OFL masks appended, OpenAPI regenerated. Four layout options and native drag changes wired. Next isolated ARM64 build and tests.
+
+2026-12-26T07:04:28Z · 07J · First build passed 55 tests. Emulator zoom recording showed mixed cadence. Isolated slider preview state to avoid full editor rerenders, settle on release. Next rebuild and repeat on studioCheck.
