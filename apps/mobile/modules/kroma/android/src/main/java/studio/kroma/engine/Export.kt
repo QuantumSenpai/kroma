@@ -206,7 +206,13 @@ private fun coverResize(src: Bitmap, outW: Int, outH: Int, active: () -> Unit): 
   } catch (e: Exception) { out.recycle(); throw e }
 }
 
-private fun writeGallery(file: File, image: Bitmap, apply: ((IntArray, Int, Int) -> Unit)?, active: () -> Unit): Boolean {
+private fun writeGallery(
+  file: File,
+  image: Bitmap,
+  apply: ((IntArray, Int, Int) -> Unit)?,
+  active: () -> Unit,
+  quality: Int = 95,
+): Boolean {
   active()
   check(file.createNewFile())
   file.outputStream().buffered(131072).use { out ->
@@ -224,7 +230,7 @@ private fun writeGallery(file: File, image: Bitmap, apply: ((IntArray, Int, Int)
         Build.VERSION.SDK_INT >= 30 -> Bitmap.CompressFormat.WEBP_LOSSY
         else -> @Suppress("DEPRECATION") Bitmap.CompressFormat.WEBP
       }
-      timed("export.codec") { check(image.compress(codec, 95, out)) }
+      timed("export.codec") { check(image.compress(codec, quality.coerceIn(50, 100), out)) }
     }
     timed("export.flush") { out.flush() }
   }
@@ -253,10 +259,13 @@ internal fun exportScene(app: AppContext, spec: JSONObject, id: String, name: St
   val targetW = spec.optInt("targetWidth", w)
   val targetH = spec.optInt("targetHeight", h)
   require(targetW in 1..8192 && targetH in 1..8192 && targetW.toLong()*targetH <= 12000000L)
+  val quality = (spec.optDouble("quality", 0.95) * 100).roundToInt().coerceIn(50, 100)
   val sources = spec.getJSONObject("sources")
   var working: Bitmap? = null
   try {
-    val canvas = renderScene(spec, ::active) { node, canvas, paint ->
+    // Render directly at targetW x targetH so original photos stay crisp and vector text/shapes
+    // rasterize at full final output resolution without ever stretching a smaller bitmap.
+    working = renderScene(app, spec, targetW, targetH, ::active) { node, canvas, paint ->
       val source = sources.getJSONObject(node.optString("assetId", spec.getString("assetId")))
       val input = original(app, source, forCanvas = true) ?: throw ReferenceRequired()
       var layer = input
@@ -264,6 +273,13 @@ internal fun exportScene(app: AppContext, spec: JSONObject, id: String, name: St
         val recipe = node.optJSONObject("recipe")
         layer = transform(input, recipe?.optJSONObject("geometry"))
         if (layer !== input) input.recycle()
+        if (hasSpatialDetail(recipe)) {
+          val enhanced = enhanceDetail(layer, recipe, ::active)
+          if (enhanced !== layer) {
+            if (layer !== input) layer.recycle()
+            layer = enhanced
+          }
+        }
         val apply = colors(recipe, true, layer.height)
         if (apply != null) stripes(layer, apply, ::active) { pixels, y, count ->
           layer.setPixels(pixels, 0, layer.width, 0, y, layer.width, count)
@@ -276,13 +292,7 @@ internal fun exportScene(app: AppContext, spec: JSONObject, id: String, name: St
         if (!input.isRecycled) input.recycle()
       }
     }
-    working = canvas
-    if (canvas.width != targetW || canvas.height != targetH) {
-      val resized = coverResize(canvas, targetW, targetH, ::active)
-      canvas.recycle()
-      working = resized
-    }
-    return writeGallery(file, requireNotNull(working), null, ::active)
+    return writeGallery(file, requireNotNull(working), null, ::active, quality)
   } catch (_: ReferenceRequired) {
     return false
   } finally {
@@ -309,9 +319,17 @@ internal fun exportPhoto(app: AppContext, spec: JSONObject, id: String, name: St
       working = transformExact(decoded, geometry, ::active) ?: return false
       decoded.recycle()
     }
+    if (hasSpatialDetail(recipe)) {
+      val enhanced = enhanceDetail(working, recipe, ::active)
+      if (enhanced !== working) {
+        if (working !== decoded) working.recycle()
+        working = enhanced
+      }
+    }
     val targetW = spec.optInt("targetWidth", working.width)
     val targetH = spec.optInt("targetHeight", working.height)
     require(targetW in 1..8192 && targetH in 1..8192 && targetW*targetH <= 12000000)
+    val quality = (spec.optDouble("quality", 0.95) * 100).roundToInt().coerceIn(50, 100)
     var apply = colors(recipe, true, working.height)
     if (working.width != targetW || working.height != targetH) {
       if (min(working.width.toDouble()/targetW, working.height.toDouble()/targetH) > 16) return false
@@ -320,10 +338,10 @@ internal fun exportPhoto(app: AppContext, spec: JSONObject, id: String, name: St
       }
       apply = null
       val resized = coverResize(working, targetW, targetH, ::active)
-      working.recycle()
+      if (working !== decoded) working.recycle()
       working = resized
     }
-    return writeGallery(file, working, apply, ::active)
+    return writeGallery(file, working, apply, ::active, quality)
   } finally {
     if (working !== decoded && !working.isRecycled) working.recycle()
     if (!decoded.isRecycled) decoded.recycle()

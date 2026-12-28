@@ -11,7 +11,7 @@ export const curves=z.strictObject({master:points.optional(),red:points.optional
 export const mixer=z.array(z.strictObject({centre:z.number().min(0).lt(360),width:z.number().min(1).max(180),hue:z.number().min(-180).max(180),saturation:signed,luminance:signed})).max(12)
 const wheel=z.strictObject({hue:z.number().min(0).lt(360),saturation:unit,luminance:signed})
 export const grading=z.strictObject({shadows:wheel.optional(),midtones:wheel.optional(),highlights:wheel.optional(),balance:signed.optional(),blending:unit.optional()})
-export const detail=z.strictObject({sharpen:unit.optional(),radius:z.number().min(.5).max(8).optional(),clarity:signed.optional(),texture:signed.optional(),blur:z.number().min(0).max(12).optional(),grain:unit.optional(),seed:z.int().min(0).max(0xffffffff).optional(),vignette:signed.optional(),falloff:unit.optional()})
+export const detail=z.strictObject({sharpen:unit.optional(),radius:z.number().min(.5).max(8).optional(),clarity:signed.optional(),texture:signed.optional(),denoise:unit.optional(),blur:z.number().min(0).max(12).optional(),grain:unit.optional(),seed:z.int().min(0).max(0xffffffff).optional(),vignette:signed.optional(),falloff:unit.optional()})
 const triple=z.tuple([unit,unit,unit])
 export const Cube=z.strictObject({
  version:z.literal(1),size:z.int().min(2).max(9),

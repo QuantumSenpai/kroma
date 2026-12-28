@@ -279,6 +279,7 @@ export const designSizes = [
 	[540, 675],
 	[432, 768],
 	[768, 432],
+	[720, 480],
 ] as const;
 
 export function designSize(doc: Project) {
@@ -294,17 +295,26 @@ export type EditorTool =
 	| "Looks"
 	| "Crop"
 	| "Effects"
-	| "Layouts"
 	| "Text"
-	| "Shapes";
+	| "Shapes"
+	| "Elements"
+	| "Layouts"
+	| "Collage"
+	| "Enhance";
 
-export function availableEditorTools(doc: Project): EditorTool[] {
-	const tools: EditorTool[] = ["Adjust", "Looks", "Crop", "Effects", "Layouts"];
-	if (doc.scene) {
-		if (doc.layers.some((l) => l.content.kind === "text")) tools.push("Text");
-		tools.push("Shapes");
-	}
-	return tools;
+export function availableEditorTools(_doc: Project): EditorTool[] {
+	return [
+		"Adjust",
+		"Looks",
+		"Crop",
+		"Effects",
+		"Text",
+		"Shapes",
+		"Elements",
+		"Layouts",
+		"Collage",
+		"Enhance",
+	];
 }
 
 export function nativeSize(doc: Project) {

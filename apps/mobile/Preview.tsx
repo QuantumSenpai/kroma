@@ -27,6 +27,7 @@ import { gradeSlot, slots } from "./collage.ts";
 import { withGrade } from "./designs.ts";
 import { adaptiveEdge, frameSpec } from "./frames.ts";
 import { Surface, sourceSpec } from "./native.ts";
+import type { ViewportState } from "./placement.ts";
 import { pixels } from "./project.ts";
 import { haptic, palette, styles as s, space } from "./ui.tsx";
 
@@ -42,9 +43,11 @@ type Props = {
 	guides?: boolean;
 	cropRatio?: number;
 	interactive?: boolean;
-	onTapCanvas?: () => void;
+	onTapCanvas?: (point?: { x: number; y: number; areaWidth: number; areaHeight: number }) => void;
 	onZoomChange?: (zoomed: boolean) => void;
+	onViewportChange?: (viewport: ViewportState) => void;
 	draftRef?: Ref<(value?: PhotoRecipe) => void>;
+	flushDraftRef?: Ref<() => PhotoRecipe | undefined>;
 	resetZoomRef?: Ref<() => void>;
 };
 
@@ -70,6 +73,7 @@ function Frame(props: Props & { onRetry: () => void }) {
 		interactive = false,
 		onTapCanvas,
 		onZoomChange,
+		onViewportChange,
 		onRetry,
 	} = props;
 	const [crop, setCrop] = useState<State["document"]>();
@@ -113,15 +117,12 @@ function Frame(props: Props & { onRetry: () => void }) {
 	const state = "document" in item ? item : resolved;
 	const photos = useMemo(() => (state ? slots(state.document) : []), [state]);
 	const ids = useMemo(
-		() =>
-			photos.length
-				? photos.map((p) => p.assetId)
-				: (state?.document.layers.flatMap((l) =>
-						l.content.kind === "media" ? [l.content.assetId] : [],
-					) ?? []),
-		[photos, state],
+		() => state?.document.layers.flatMap((l) =>
+			l.content.kind === "media" ? [l.content.assetId] : [],
+		) ?? [],
+		[state],
 	);
-	const id = ids[before ? (props.slot ?? 0) : 0] ?? ids[0];
+	const id = (before ? photos[props.slot ?? 0]?.assetId : undefined) ?? ids[0];
 	const keys = useMemo(() => [...new Set(ids)].join(","), [ids]);
 	const [sources, setSources] = useState<
 		Record<string, Awaited<ReturnType<typeof sourceSpec>>>
@@ -171,20 +172,17 @@ function Frame(props: Props & { onRetry: () => void }) {
 			const wasZoomed = view.current.zoom > 1.02;
 			view.current = { zoom: clamped, panX: nextX, panY: nextY };
 			surface.current?.viewport?.(clamped, nextX, nextY).catch(() => {});
+			onViewportChange?.(view.current);
 			const nowZoomed = clamped > 1.02;
 			if (wasZoomed !== nowZoomed) onZoomChange?.(nowZoomed);
 		},
-		[frame.width, frame.height, onZoomChange],
+		[frame.width, frame.height, onZoomChange, onViewportChange],
 	);
 
 	const resetZoom = useCallback(() => {
 		applyViewport(1, 0, 0);
 	}, [applyViewport]);
 	useImperativeHandle(props.resetZoomRef, () => resetZoom, [resetZoom]);
-
-	useEffect(() => {
-		if (!interactive && view.current.zoom > 1.01) resetZoom();
-	}, [interactive, resetZoom]);
 
 	const panResponder = useMemo(() => {
 		if (!interactive) return null;
@@ -238,8 +236,10 @@ function Frame(props: Props & { onRetry: () => void }) {
 					);
 				}
 			},
-			onPanResponderRelease: (_, g) => {
+			onPanResponderRelease: (e, g) => {
 				if (gesture.current.moved || Math.hypot(g.dx, g.dy) > 8) return;
+				const tapX = e.nativeEvent.locationX;
+				const tapY = e.nativeEvent.locationY;
 				const now = Date.now();
 				if (now - gesture.current.lastTap < 270) {
 					if (gesture.current.singleTapTimer) {
@@ -255,13 +255,18 @@ function Frame(props: Props & { onRetry: () => void }) {
 					if (onTapCanvas) {
 						gesture.current.singleTapTimer = setTimeout(() => {
 							gesture.current.singleTapTimer = null;
-							onTapCanvas();
+							onTapCanvas({
+								x: tapX,
+								y: tapY,
+								areaWidth: frame.width,
+								areaHeight: frame.height,
+							});
 						}, 270);
 					}
 				}
 			},
 		});
-	}, [interactive, applyViewport, onTapCanvas]);
+	}, [interactive, applyViewport, onTapCanvas, frame.width, frame.height]);
 
 	useEffect(() => {
 		return () => {
@@ -300,6 +305,19 @@ function Frame(props: Props & { onRetry: () => void }) {
 		[state, before, draft],
 	);
 	useImperativeHandle(props.draftRef, () => pushDraft, [pushDraft]);
+	useImperativeHandle(
+		props.flushDraftRef,
+		() => () => {
+			if (raf.current !== null) {
+				cancelAnimationFrame(raf.current);
+				raf.current = null;
+			}
+			const latest = hasPending.current ? pendingDraft.current : draft;
+			hasPending.current = false;
+			return latest;
+		},
+		[draft],
+	);
 
 	const previewState = useMemo(() => {
 		if (!state) return;

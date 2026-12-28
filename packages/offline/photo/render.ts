@@ -82,6 +82,7 @@ export async function renderPhoto(src:Raster,input:PhotoRecipe,opts:RenderOption
  const rows=opts.tileRows??32
  check(Number.isInteger(rows)&&rows>=1&&rows<=128,'invalid stripe size')
  const radius=(v:number)=>Math.max(1,Math.round(v*map.scale))
+ const denoise=d.denoise??0
  const bands=[
  {r:radius(d.radius??1),amount:d.sharpen??0,limit:.045},
  {r:radius(3),amount:d.texture??0,limit:.025},
@@ -90,12 +91,12 @@ export async function renderPhoto(src:Raster,input:PhotoRecipe,opts:RenderOption
  ].filter(b=>b.amount!==0)
  // An axis-aligned scene layer only reads these texels. Neighbourhood filters need the full grid.
  const node=opts.nodeSize
- const sparse=node&&!bands.length&&node.width<=map.width&&node.height<=map.height&&(node.width<map.width||node.height<map.height)
+ const sparse=node&&!bands.length&&!denoise&&node.width<=map.width&&node.height<=map.height&&(node.width<map.width||node.height<map.height)
  const {width,height}=sparse?node:map
  if(sparse) dimensions(width,height)
  const column=(x:number)=>sparse?Math.floor((x+.5)*map.width/width):x
  const row=(y:number)=>sparse?Math.floor((y+.5)*map.height/height):y
- const halo=Math.max(0,...bands.map(b=>b.r))
+ const halo=Math.max(denoise?1:0,...bands.map(b=>b.r))
  const bytes=src.data.byteLength+4*width*height+width*16*(2*(rows+2*halo)+3*rows)
  check(bytes<=192*1024**2,'render memory budget')
  const out=new Uint8Array(width*height*4)
@@ -118,6 +119,43 @@ export async function renderPhoto(src:Raster,input:PhotoRecipe,opts:RenderOption
  }
  const start=y0-top
  const result=base.slice(start*width*4,(start+n)*width*4)
+ if(denoise>0){
+  // Deterministic 3x3 edge-preserving bilateral denoise in linear light before sharpening.
+  const sigma=0.04+denoise*0.14
+  const inv2Sigma2=0.5/(sigma*sigma)
+  const bh=bottom-top
+  for(let ry=0;ry<n;ry++){
+   const y=start+ry
+   for(let x=0;x<width;x++){
+    const ci=(y*width+x)*4
+    const ca=base[ci+3]!
+    if(ca<=0)continue
+    const cr=base[ci]!,cg=base[ci+1]!,cb=base[ci+2]!
+    const cy=luminance([cr,cg,cb])
+    let sr=0,sg=0,sb=0,sw=0
+    for(let dy=-1;dy<=1;dy++){
+     const ny=bound(y+dy,bh-1)
+     for(let dx=-1;dx<=1;dx++){
+      const nx=bound(x+dx,width-1)
+      const ni=(ny*width+nx)*4
+      const na=base[ni+3]!
+      if(na<=0)continue
+      const nr=base[ni]!,ng=base[ni+1]!,nb=base[ni+2]!
+      const nyL=luminance([nr,ng,nb])
+      const diff=nyL-cy
+      const w=na*Math.exp(-(diff*diff)*inv2Sigma2)*(dx===0&&dy===0?1.5:1)
+      sr+=nr*w;sg+=ng*w;sb+=nb*w;sw+=w
+     }
+    }
+    if(sw>0){
+     const ri=(ry*width+x)*4
+     result[ri]=cr+(sr/sw-cr)*denoise
+     result[ri+1]=cg+(sg/sw-cg)*denoise
+     result[ri+2]=cb+(sb/sw-cb)*denoise
+    }
+   }
+  }
+ }
  for(const band of bands){
  const mean=localMean(base,width,bottom-top,band.r,start,n)
  for(let i=0;i<result.length;i+=4){

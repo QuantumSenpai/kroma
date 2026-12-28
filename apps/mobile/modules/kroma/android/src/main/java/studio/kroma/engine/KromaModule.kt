@@ -1,14 +1,19 @@
 package studio.kroma.engine
 
+import android.app.Activity
 import android.content.ComponentCallbacks2
 import android.content.Context
+import android.content.Intent
 import android.graphics.*
 import android.net.Uri
 import android.os.*
+import android.provider.OpenableColumns
 import android.util.LruCache
 import android.view.HapticFeedbackConstants
 import androidx.annotation.RequiresApi
 import expo.modules.kotlin.AppContext
+import expo.modules.kotlin.Promise
+import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import expo.modules.kotlin.views.ExpoView
@@ -17,6 +22,7 @@ import org.json.JSONObject
 import java.io.*
 import java.nio.ByteBuffer
 import java.security.MessageDigest
+import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.zip.CRC32
 import kotlin.math.*
@@ -28,12 +34,15 @@ internal inline fun <T> timed(label: String, block: () -> T): T {
 
 private const val PART = 262144
 private const val LIMIT = 48 * 1024 * 1024
+private const val FONT_LIMIT = 12 * 1024 * 1024
+private const val FONT_PICK_REQUEST = 0x4B46
 private const val MAX_PREVIEW_EDGE = 2048
 private const val INTERACTIVE_EDGE = 480
 
 private fun directory(app: AppContext) = File(app.persistentFilesDirectory, "kroma-studio")
+private fun fontDirectory(app: AppContext) = File(app.persistentFilesDirectory, "kroma-fonts").apply { mkdirs() }
 private fun chunk(app: AppContext, file: String, index: Int): File {
-  require(java.util.UUID.fromString(file).toString() == file && index in 0 until LIMIT / PART)
+  require(UUID.fromString(file).toString() == file && index in 0 until LIMIT / PART)
   return File(directory(app), "$file-$index")
 }
 private fun digest(data: ByteArray) = timed("hash") {
@@ -59,6 +68,62 @@ private fun input(app: AppContext, uri: String): File = timed("source") {
   val file = File(requireNotNull(u.path)).canonicalFile
   require(file.path.startsWith(app.cacheDirectory.canonicalPath + "/") && file.length() in 1L..(128L * 1024 * 1024))
   file
+}
+
+private fun isValidSfnt(bytes: ByteArray): Pair<Boolean, String> {
+  if (bytes.size < 12) return Pair(false, "ttf")
+  val b0 = bytes[0].toInt() and 0xff
+  val b1 = bytes[1].toInt() and 0xff
+  val b2 = bytes[2].toInt() and 0xff
+  val b3 = bytes[3].toInt() and 0xff
+  if (b0 == 0 && b1 == 1 && b2 == 0 && b3 == 0) return Pair(true, "ttf")
+  val tag = String(bytes, 0, 4, Charsets.US_ASCII)
+  if (tag == "OTTO") return Pair(true, "otf")
+  if (tag == "true" || tag == "typ1") return Pair(true, "ttf")
+  return Pair(false, "ttf")
+}
+
+// Parse SFNT `name` table for family (nameID 16/1) and style (nameID 17/2).
+private fun sfntNames(bytes: ByteArray): Pair<String?, String?> {
+  return runCatching {
+    val buf = ByteBuffer.wrap(bytes)
+    val numTables = buf.getShort(4).toInt() and 0xffff
+    var nameOffset = -1
+    var nameLength = 0
+    for (i in 0 until numTables) {
+      val off = 12 + i * 16
+      if (off + 16 > bytes.size) break
+      val tag = String(bytes, off, 4, Charsets.US_ASCII)
+      if (tag == "name") {
+        nameOffset = buf.getInt(off + 8)
+        nameLength = buf.getInt(off + 12)
+        break
+      }
+    }
+    if (nameOffset < 0 || nameOffset + 6 > bytes.size) return Pair(null, null)
+    val count = buf.getShort(nameOffset + 2).toInt() and 0xffff
+    val storageOffset = nameOffset + (buf.getShort(nameOffset + 4).toInt() and 0xffff)
+    var family: String? = null
+    var style: String? = null
+    for (i in 0 until count) {
+      val rec = nameOffset + 6 + i * 12
+      if (rec + 12 > bytes.size) break
+      val platformId = buf.getShort(rec).toInt() and 0xffff
+      val nameId = buf.getShort(rec + 6).toInt() and 0xffff
+      val len = buf.getShort(rec + 8).toInt() and 0xffff
+      val strOff = storageOffset + (buf.getShort(rec + 10).toInt() and 0xffff)
+      if (nameId !in listOf(1, 2, 16, 17) || strOff + len > bytes.size || len <= 0 || strOff > nameOffset + nameLength) continue
+      val decoded = when (platformId) {
+        3, 0 -> String(bytes, strOff, len, Charsets.UTF_16BE)
+        1 -> String(bytes, strOff, len, Charsets.ISO_8859_1)
+        else -> continue
+      }.trim().replace(Regex("[\\r\\n\\t]+"), " ").take(64)
+      if (decoded.isEmpty()) continue
+      if (nameId == 16 || (nameId == 1 && family == null)) family = decoded
+      if (nameId == 17 || (nameId == 2 && style == null)) style = decoded
+    }
+    Pair(family, style)
+  }.getOrDefault(Pair(null, null))
 }
 
 private fun decode(source: ImageDecoder.Source, edge: Int): Bitmap = timed("decode") {
@@ -136,6 +201,7 @@ private object Frames {
     epoch++
     cache.evictAll()
     thumbCache.evictAll()
+    clearFonts()
     worker.execute { clearScratch() }
   }
   @Synchronized fun trim(level: Int) {
@@ -323,16 +389,81 @@ private class GpuGrade {
 
 class KromaModule : Module() {
   @Volatile private var cancelled = ""
+  @Volatile private var fontPromise: Promise? = null
   private val memory = object : ComponentCallbacks2 {
     override fun onLowMemory() = Frames.clear()
     override fun onTrimMemory(level: Int) = Frames.trim(level)
     override fun onConfigurationChanged(config: android.content.res.Configuration) {}
   }
+
+  private fun finishFontImport(uri: Uri, promise: Promise) {
+    Frames.worker.execute {
+      var tempFile: File? = null
+      try {
+        val ctx = requireNotNull(appContext.reactContext)
+        val out = ByteArrayOutputStream()
+        ctx.contentResolver.openInputStream(uri)?.use { stream ->
+          val buf = ByteArray(16384)
+          var total = 0
+          while (true) {
+            val n = stream.read(buf)
+            if (n < 0) break
+            total += n
+            require(total <= FONT_LIMIT) { "Font file exceeds 12 MB limit" }
+            out.write(buf, 0, n)
+          }
+        } ?: error("Cannot open selected font")
+        val bytes = out.toByteArray()
+        val (valid, ext) = isValidSfnt(bytes)
+        require(valid) { "Select a valid TTF or OTF font file" }
+
+        val dir = fontDirectory(appContext)
+        val id = UUID.randomUUID().toString()
+        val fileName = "$id.$ext"
+        val tf = File.createTempFile("kroma-font-", ".$ext", appContext.cacheDirectory)
+        tempFile = tf
+        tf.writeBytes(bytes)
+        // Verify Android can parse the font before retaining it locally.
+        Typeface.createFromFile(tf)
+
+        val (sfntFamily, sfntStyle) = sfntNames(bytes)
+        var displayName: String? = null
+        ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+          if (cursor.moveToFirst()) displayName = cursor.getString(0)
+        }
+        val fallbackName = (displayName ?: "Imported Font")
+          .replace(Regex("\\.(ttf|otf)$", RegexOption.IGNORE_CASE), "")
+          .replace(Regex("[_-]+"), " ")
+          .trim()
+          .take(48)
+          .ifEmpty { "Imported Font" }
+        val hash = digest(bytes)
+        val dst = File(dir, fileName)
+        dst.writeBytes(bytes)
+        promise.resolve(
+          mapOf(
+            "id" to id,
+            "name" to (sfntFamily ?: fallbackName),
+            "style" to (sfntStyle ?: "Regular"),
+            "file" to fileName,
+            "digest" to hash,
+          )
+        )
+      } catch (e: Exception) {
+        promise.reject("FONT_IMPORT", e.message ?: "Could not import font", e)
+      } finally {
+        tempFile?.delete()
+      }
+    }
+  }
+
   override fun definition() = ModuleDefinition {
     Name("KromaEngine")
     OnCreate { appContext.reactContext?.registerComponentCallbacks(memory) }
     OnDestroy {
       appContext.reactContext?.unregisterComponentCallbacks(memory)
+      fontPromise?.resolve(null)
+      fontPromise = null
       Frames.clear()
     }
     OnActivityEntersBackground {
@@ -342,6 +473,40 @@ class KromaModule : Module() {
     OnActivityEntersForeground {
       Frames.backgrounded = false
     }
+    OnActivityResult { _, payload ->
+      if (payload.requestCode != FONT_PICK_REQUEST) return@OnActivityResult
+      val pending = fontPromise ?: return@OnActivityResult
+      fontPromise = null
+      val uri = payload.data?.data
+      if (payload.resultCode != Activity.RESULT_OK || uri == null) {
+        pending.resolve(null)
+      } else {
+        finishFontImport(uri, pending)
+      }
+    }
+    AsyncFunction("importFont") { promise: Promise ->
+      val activity = appContext.currentActivity
+      if (activity == null) {
+        promise.reject("NO_ACTIVITY", "No active screen for font picker", null)
+        return@AsyncFunction
+      }
+      fontPromise?.resolve(null)
+      fontPromise = promise
+      val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+        addCategory(Intent.CATEGORY_OPENABLE)
+        type = "*/*"
+        putExtra(
+          Intent.EXTRA_MIME_TYPES,
+          arrayOf("font/ttf", "font/otf", "application/x-font-ttf", "application/x-font-opentype", "application/octet-stream")
+        )
+      }
+      try {
+        activity.startActivityForResult(intent, FONT_PICK_REQUEST)
+      } catch (e: Exception) {
+        fontPromise = null
+        promise.reject("FONT_PICKER", "Could not open font picker", e)
+      }
+    }.runOnQueue(Queues.MAIN)
     Function("haptic") { kind: String ->
       val view = appContext.currentActivity?.window?.decorView ?: return@Function
       val code = when (kind) {
@@ -361,7 +526,7 @@ class KromaModule : Module() {
     }
     AsyncFunction("send") { key: String, id: String ->
       send(requireNotNull(appContext.currentActivity), key, id)
-    }.runOnQueue(expo.modules.kotlin.functions.Queues.MAIN)
+    }.runOnQueue(Queues.MAIN)
     Function("cancelExport") { id: String -> cancelled = id }
     AsyncFunction("exportPhoto") { value: String, id: String, name: String ->
       exportPhoto(appContext, JSONObject(value), id, name) { cancelled == id }
@@ -373,7 +538,7 @@ class KromaModule : Module() {
     Function("atlas") { hex: String -> installAtlas(hex) }
     AsyncFunction("sample") { value: String ->
       val spec = JSONObject(value)
-      val bitmap = timed("analysis") { render(Frames.load(appContext, spec), spec) }
+      val bitmap = timed("analysis") { render(appContext, Frames.load(appContext, spec), spec) }
       val pixels = IntArray(bitmap.width * bitmap.height)
       bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
       mapOf("width" to bitmap.width, "height" to bitmap.height, "pixels" to pixels.toList())
@@ -520,6 +685,7 @@ class KromaView(context: Context, app: AppContext) : ExpoView(context, app) {
     val key = geometryKey(spec)
     if (gpuBase != null && key == gpuBaseGeoKey && canUseGpuGrade(recipe)) {
       main.removeCallbacks(refine)
+      generation++ // Prevent any older in-flight CPU job from overwriting this GPU draft.
       latest = spec.put("edge", gpuEdge)
       displayed = spec
       frame = gpuBase
@@ -623,7 +789,7 @@ class KromaView(context: Context, app: AppContext) : ExpoView(context, app) {
             baseKey = geometryKey(spec)
             transformed
           } else {
-            render(source, spec) { id, _ ->
+            render(appContext, source, spec) { id, _ ->
               val asset = spec.getJSONObject("sources").getJSONObject(id)
               Frames.load(appContext, asset, sample)
             }

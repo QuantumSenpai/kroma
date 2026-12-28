@@ -1,8 +1,8 @@
 import { ProjectDocument } from "../../packages/contracts/media.ts";
+import type { PhotoRecipe } from "../../packages/contracts/photo.ts";
 import { faces } from "../../packages/offline/graphics/fonts/atlas.ts";
 import { layoutText } from "../../packages/offline/graphics/text.ts";
 import type { Project } from "../../packages/offline/workspace.ts";
-import type { PhotoRecipe } from "../../packages/contracts/photo.ts";
 
 export function adaptiveEdge({
 	small = false,
@@ -32,12 +32,18 @@ function supported(p?: PhotoRecipe) {
 		!p?.lut &&
 		!p?.geometry?.straighten &&
 		!(p?.geometry?.rotation && p.geometry.rotation % 90) &&
-		!p?.detail?.texture &&
-		!p?.detail?.sharpen &&
-		!p?.detail?.clarity &&
 		!p?.detail?.blur
 	);
 }
+
+const SHAPE_KINDS = new Set([
+	"rect",
+	"rounded",
+	"ellipse",
+	"triangle",
+	"line",
+	"arrow",
+]);
 
 // Use the full reference path for legacy features outside the native renderer.
 export function frameSpec(doc: Project, before = false, draft?: PhotoRecipe) {
@@ -71,19 +77,35 @@ export function frameSpec(doc: Project, before = false, draft?: PhotoRecipe) {
 			});
 			continue;
 		}
-		if (
-			!n ||
-			n.mask ||
-			(n.rotation && !(n.paint.kind === "layer" && n.paint.type)) ||
-			n.scale ||
-			(n.blend && n.blend !== "normal")
-		)
-			return;
+		if (!n || n.mask || n.scale || (n.blend && n.blend !== "normal")) return;
 		if (n.hidden) continue;
-		const { x, y, width, height, opacity, paint } = n;
-		const box = { x, y, width, height, opacity };
-		if (paint.kind === "rect") {
-			nodes.push({ ...box, kind: "rect", color: paint.color });
+		const { x, y, width, height, opacity, rotation, paint } = n;
+		const box = {
+			id: n.id,
+			x,
+			y,
+			width,
+			height,
+			opacity,
+			...(rotation ? { rotation } : {}),
+		};
+		if (SHAPE_KINDS.has(paint.kind)) {
+			const shape = paint as Extract<
+				typeof paint,
+				{ kind: "rect" | "rounded" | "ellipse" | "triangle" | "line" | "arrow" }
+			>;
+			nodes.push({
+				...box,
+				kind: shape.kind,
+				color: shape.color,
+				...(shape.fillOpacity !== undefined
+					? { fillOpacity: shape.fillOpacity }
+					: {}),
+				...(shape.radius !== undefined ? { radius: shape.radius } : {}),
+				...(shape.strokeColor ? { strokeColor: shape.strokeColor } : {}),
+				...(shape.strokeWidth ? { strokeWidth: shape.strokeWidth } : {}),
+				...(shape.shadow ? { shadow: shape.shadow } : {}),
+			});
 			continue;
 		}
 		if (paint.kind !== "layer") return;
@@ -110,32 +132,50 @@ export function frameSpec(doc: Project, before = false, draft?: PhotoRecipe) {
 		} else {
 			const type = paint.type;
 			if (!type) return;
+			// Legacy bitmap signature atlas uses glyphs; all scalable typography renders
+			// natively with Android Typeface + StaticLayout at full viewport/export resolution.
+			let glyphs: number[][] | undefined;
 			const scale = type.size / 64;
-			const glyphs = layoutText(
-				layer.content.text,
-				type,
-				width,
-				height,
-			).lines.flatMap((line) =>
-				line.glyphs.map((g) => {
-					const m = (faces[g.font].glyphs as Record<string, number[]>)[g.char]!;
-					return [
-						m[0],
-						m[1],
-						m[2],
-						g.x + m[3]! * scale,
-						line.baseline + m[4]! * scale,
-					];
-				}),
-			);
+			if (type.font === "signature") {
+				const laid = layoutText(layer.content.text, type, width, height);
+				if (!laid.missing) {
+					glyphs = laid.lines.flatMap((line) =>
+						line.glyphs.map((g) => {
+							const m = (faces[g.font].glyphs as Record<string, number[]>)[
+								g.char
+							]!;
+							return [
+								m[0]!,
+								m[1]!,
+								m[2]!,
+								g.x + m[3]! * scale,
+								line.baseline + m[4]! * scale,
+							];
+						}),
+					);
+				}
+			}
 			nodes.push({
 				...box,
 				kind: "text",
-				id: n.id,
-				rotation: n.rotation,
 				color: layer.content.color,
-				scale,
-				glyphs,
+				text: layer.content.text,
+				font: type.font,
+				...(type.customFont ? { customFont: type.customFont } : {}),
+				size: type.size,
+				...(type.weight ? { weight: type.weight } : {}),
+				...(type.italic ? { italic: true } : {}),
+				...(type.underline ? { underline: true } : {}),
+				...(type.transform && type.transform !== "none"
+					? { transform: type.transform }
+					: {}),
+				...(type.tracking ? { tracking: type.tracking } : {}),
+				...(type.lineHeight ? { lineHeight: type.lineHeight } : {}),
+				align: type.align ?? "left",
+				...(type.background ? { background: type.background } : {}),
+				...(type.shadow ? { shadow: type.shadow } : {}),
+				...(type.stroke ? { stroke: type.stroke } : {}),
+				...(glyphs ? { scale, glyphs } : {}),
 			});
 		}
 	}

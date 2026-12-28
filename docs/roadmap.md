@@ -43,3 +43,13 @@ None gate graphics v1. [Graphics specification](architecture/graphics-engine.md)
 07J-R1 review · Local regression checks and isolated JVM draft checks passed. Full native build, shader rendering, account transitions and handset review remain open before sign-off.
 
 07J-R1 Android preview · 0.1.7 (8) internal APK for handset testing using existing application ID and signing identity. Phase 2 waits for device feedback.
+
+07J-R1 · Build 8 finished. [Installation failure reported](verification/07-oppo-install.md). Phone diagnosis and acceptance remain open before Phase 2.
+
+07J-R1 USB follow-up · Android rejected the verified APK during installation verification. Manual installation and handset acceptance remain open.
+
+07J-R2 Creative studio, canvas, typography, layers, image quality and performance · Local implementation and Node verification complete ([07J-R2 evidence](verification/07j-r2.md), 115 tests + typecheck + scoped Biome + visual reference QA). Android Gradle ARM64 build, live emulator QA and OPPO Find X9 Pro handset verification remain open for Codex / equipped host. Stopped at 07J-R2 boundary before Phase 08.
+
+07J-R2 local review · 115 tests passed. Android Gradle build, live zoomed gestures, typography and actual enhanced exports remain open. See [review evidence](verification/07j-r2.md).
+
+07J-R2 preview · Internal Android 0.1.8 (9) for an in-place update from verified 0.1.7 (8). Preserve the existing signer and projects. Phone visual and performance review remains open.

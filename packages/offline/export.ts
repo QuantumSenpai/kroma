@@ -104,6 +104,7 @@ export type Compressor = (
 	image: Raster,
 	format: "jpeg" | "webp",
 	signal?: AbortSignal,
+	quality?: number,
 ) => Promise<Uint8Array>;
 export type ImageFile = {
 	bytes: Uint8Array;
@@ -152,7 +153,7 @@ export async function exportImage(
 				data[i + 3] = 255;
 			}
 		}
-		bytes = await compress(image, format, signal);
+		bytes = await compress(image, format, signal, settings.quality);
 		check(bytes.length <= maxBytes, "encoded budget");
 		const { mime, width: w, height: h } = inspect(bytes, bytes, bytes.length);
 		check(mime === "image/" + format, "invalid encoder format");

@@ -69,3 +69,15 @@ My Files → Downloads → Kroma-0.1.3-Android.apk through com.google.android.pa
 The original failure was an installer verification refusal. The service and reason for that earlier decision are unknown. Success with My Files does not prove Chrome caused it. No security setting, app code, credential or data changes by the investigator beyond the authorized file transfer and fresh install. No rebuild needed. This does not establish in-place upgrade or offline workflow acceptance.
 
 Checks passed with git diff --check and pnpm docs:check.
+
+## 2026-12-28 · 0.1.7 (8) installation report
+
+EAS Android preview 6dd1b1b6-db39-4419-a242-773f45be9eb2 finished at source revision 3284ef1. Downloaded the official artifact into ignored dist/android/expo-8. Verified with unzip -tq, shasum -a 256, Google apksig 8.9.1 ApkVerifier and aapt2 dump badging. Size 98,866,766 bytes, SHA-256 251b23f8d63908883b3715ee95d693423e2519f713b927423a6eada94656c1f1. Valid v2 signature, same certificate as verified 0.1.3 (4). Package studio.kroma.android, min API 24, target 36, arm64-v8a included.
+
+No device listed by adb devices. The current installed version, downloaded copy and Package Manager reason are unknown. The historical -22 refusal is not evidence of this failure. Preserve existing data and protections. Next check the latest matching package install session on the connected handset.
+
+### USB follow-up · 2026-12-28
+
+Read-only OPPO check. The latest Kroma entry in `adb -d shell dumpsys package installs` at 15:34:41 IST reported -22 INSTALL_FAILED_VERIFICATION_FAILURE, Install not allowed. The originating UID resolved to Chrome with REQUEST_INSTALL_PACKAGES allowed. Android lists Google Play and OPPO verifiers. No attributable verdict was available in the filtered logs.
+
+The matching Downloads APK was saved at 15:34:36 IST and sha256sum matched the verified build 8 artifact exactly. 345 GiB free. No installed or retained package found by pm list packages -u, pm path or dumpsys package. No install, deletion or settings change performed. Next try the verified local file through My Files with normal checks enabled and stop at any warning.

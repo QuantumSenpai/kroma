@@ -1,9 +1,15 @@
 package studio.kroma.engine
 
 import android.graphics.*
+import android.os.Build
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextPaint
+import expo.modules.kotlin.AppContext
 import org.json.JSONObject
-import kotlin.math.*
+import java.io.File
 import java.util.zip.InflaterInputStream
+import kotlin.math.*
 
 internal val linear = DoubleArray(256) {
   val x = it/255.0
@@ -20,25 +26,297 @@ private fun smooth(x:Double):Double {
 }
 private fun JSONObject?.number(k:String) = this?.optDouble(k,0.0) ?: 0.0
 
+// Bounded Typeface cache for bundled OFL 1.1 assets, Android scalable system faces and local private imports.
+private object Fonts {
+  private val lock = Any()
+  private val cache = object : LinkedHashMap<String, Typeface>(32, 0.75f, true) {
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Typeface>?) = size > 32
+  }
+  private val safeFontId = Regex("^[a-z0-9-]+(\\.(ttf|otf))?$")
+
+  fun clear() {
+    synchronized(lock) { cache.clear() }
+  }
+
+  private fun asset(app: AppContext?, path: String): Typeface? {
+    val assets = app?.reactContext?.assets ?: return null
+    return runCatching { Typeface.createFromAsset(assets, path) }.getOrNull()
+  }
+
+  private fun styled(base: Typeface, weight: Int, italic: Boolean): Typeface {
+    return if (Build.VERSION.SDK_INT >= 28) {
+      Typeface.create(base, weight.coerceIn(100, 900), italic)
+    } else {
+      val style = when {
+        weight >= 600 && italic -> Typeface.BOLD_ITALIC
+        weight >= 600 -> Typeface.BOLD
+        italic -> Typeface.ITALIC
+        else -> Typeface.NORMAL
+      }
+      Typeface.create(base, style)
+    }
+  }
+
+  fun resolve(app: AppContext?, fontId: String, customFile: String?, weight: Int, italic: Boolean): Typeface {
+    val key = "$fontId|${customFile ?: ""}|$weight|$italic"
+    synchronized(lock) { cache[key]?.let { return it } }
+    val face: Typeface = when (fontId) {
+      "custom" -> {
+        val loaded = if (customFile != null && safeFontId.matches(customFile) && app != null) {
+          val dir = File(app.persistentFilesDirectory, "kroma-fonts")
+          val candidates = if (customFile.endsWith(".ttf") || customFile.endsWith(".otf")) {
+            listOf(File(dir, customFile))
+          } else {
+            listOf(File(dir, "$customFile.ttf"), File(dir, "$customFile.otf"))
+          }
+          val file = candidates.firstOrNull { it.isFile }
+          if (file != null) runCatching { Typeface.createFromFile(file) }.getOrNull() else null
+        } else null
+        val base = loaded ?: asset(app, "fonts/Geist-Regular.ttf") ?: Typeface.SANS_SERIF
+        if (weight != 400 || italic) styled(base, weight, italic) else base
+      }
+      "pixel" -> {
+        val base = asset(app, "fonts/GeistPixel-Regular.ttf") ?: Typeface.MONOSPACE
+        if (italic || weight >= 600) styled(base, weight, italic) else base
+      }
+      "geist-light" -> {
+        val base = asset(app, "fonts/Geist-Light.ttf") ?: Typeface.SANS_SERIF
+        if (italic || weight != 300) styled(base, weight, italic) else base
+      }
+      "geist-medium" -> {
+        val base = asset(app, "fonts/Geist-Medium.ttf") ?: Typeface.SANS_SERIF
+        if (italic || weight != 500) styled(base, weight, italic) else base
+      }
+      "geist-black", "sans-black", "display" -> {
+        val base = asset(app, "fonts/Geist-Black.ttf") ?: Typeface.SANS_SERIF
+        if (italic || weight != 900) styled(base, weight, italic) else base
+      }
+      "sans-condensed", "bebasneue" -> {
+        styled(Typeface.create("sans-serif-condensed", Typeface.NORMAL), max(weight, 700), italic)
+      }
+      "instrument-regular", "serif", "dmserifdisplay" -> {
+        val path = if (italic) "fonts/InstrumentSerif-Italic.ttf" else "fonts/InstrumentSerif-Regular.ttf"
+        val base = asset(app, path) ?: Typeface.SERIF
+        if (weight >= 600) styled(base, weight, italic) else base
+      }
+      "serif-classic" -> styled(Typeface.SERIF, weight, italic)
+      "mono" -> {
+        val path = if (weight >= 600) "fonts/IBMPlexMono-Bold.ttf" else "fonts/IBMPlexMono-Regular.ttf"
+        val base = asset(app, path) ?: Typeface.MONOSPACE
+        if (italic) styled(base, weight, true) else base
+      }
+      "mono-bold" -> {
+        val base = asset(app, "fonts/IBMPlexMono-Bold.ttf") ?: Typeface.MONOSPACE
+        if (italic) styled(base, max(weight, 700), true) else base
+      }
+      "cursive", "signature" -> styled(Typeface.create("cursive", Typeface.NORMAL), weight, italic)
+      else -> {
+        val path = when {
+          italic && weight >= 600 -> "fonts/Geist-BoldItalic.ttf"
+          italic -> "fonts/Geist-Italic.ttf"
+          weight >= 850 -> "fonts/Geist-Black.ttf"
+          weight >= 700 -> "fonts/Geist-Bold.ttf"
+          weight >= 600 -> "fonts/Geist-SemiBold.ttf"
+          weight >= 500 -> "fonts/Geist-Medium.ttf"
+          weight <= 320 -> "fonts/Geist-Light.ttf"
+          else -> "fonts/Geist-Regular.ttf"
+        }
+        val base = asset(app, path) ?: Typeface.SANS_SERIF
+        if (italic && path == "fonts/Geist-Regular.ttf") styled(base, weight, true) else base
+      }
+    }
+    synchronized(lock) { cache[key] = face }
+    return face
+  }
+}
+
+internal fun clearFonts() = Fonts.clear()
+
 // Same linear-light order as photo/colour.ts. Tabulate the luminance curve once per adjustment.
 // Workers never share the temporary pixel buffer with a displayed bitmap.
 private val scratch = ThreadLocal<IntArray>()
 internal fun clearScratch() {
   scratch.remove()
 }
+
+internal fun hasSpatialDetail(recipe: JSONObject?): Boolean {
+  val d = recipe?.optJSONObject("detail") ?: return false
+  return d.number("denoise") > 0.0 ||
+    d.number("sharpen") != 0.0 ||
+    d.number("clarity") != 0.0 ||
+    d.number("texture") != 0.0
+}
+
 internal fun canUseGpuGrade(recipe: JSONObject?): Boolean {
   if (recipe == null) return true
-  return !recipe.has("curves") && !recipe.has("mixer") && !recipe.has("grading")
+  return !recipe.has("curves") &&
+    !recipe.has("mixer") &&
+    !recipe.has("grading") &&
+    !hasSpatialDetail(recipe)
 }
-private fun grade(bitmap:Bitmap, recipe:JSONObject?):Bitmap {
-  val apply = colors(recipe, false, bitmap.height) ?: return bitmap
-  val w=bitmap.width
-  val h=bitmap.height
+
+// Separable box blur on a single linear-light float plane (horizontal + vertical passes).
+private fun boxBlur(src: FloatArray, tmp: FloatArray, dst: FloatArray, w: Int, h: Int, r: Int, active: () -> Unit) {
+  val span = (2 * r + 1).toFloat()
+  for (y in 0 until h) {
+    if ((y and 31) == 0) active()
+    val row = y * w
+    var acc = 0f
+    for (k in -r..r) acc += src[row + k.coerceIn(0, w - 1)]
+    for (x in 0 until w) {
+      tmp[row + x] = acc / span
+      val outX = (x - r).coerceIn(0, w - 1)
+      val inX = (x + r + 1).coerceIn(0, w - 1)
+      acc += src[row + inX] - src[row + outX]
+    }
+  }
+  for (x in 0 until w) {
+    if ((x and 63) == 0) active()
+    var acc = 0f
+    for (k in -r..r) acc += tmp[k.coerceIn(0, h - 1) * w + x]
+    for (y in 0 until h) {
+      dst[y * w + x] = acc / span
+      val outY = (y - r).coerceIn(0, h - 1)
+      val inY = (y + r + 1).coerceIn(0, h - 1)
+      acc += tmp[inY * w + x] - tmp[outY * w + x]
+    }
+  }
+}
+
+// Deterministic non-generative local enhancement (linear-light edge-preserving denoise + bounded unsharp bands).
+internal fun enhanceDetail(bitmap: Bitmap, recipe: JSONObject?, active: () -> Unit): Bitmap {
+  if (!hasSpatialDetail(recipe)) return bitmap
+  val w = bitmap.width
+  val h = bitmap.height
+  val radius = (min(w, h) / 64).coerceIn(4, 12)
+  // Each blur sample can also depend on one neighbouring denoise row.
+  val halo = radius + 1
+  val rows = max(32, 262144 / w)
+  val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+  out.setPremultiplied(bitmap.isPremultiplied)
+  try {
+    for (y in 0 until h step rows) {
+      active()
+      val top = max(0, y - halo)
+      val end = min(h, y + rows)
+      val height = min(h, end + halo) - top
+      val pixels = IntArray(w * height)
+      bitmap.getPixels(pixels, 0, w, 0, top, w, height)
+      enhanceRows(pixels, w, height, radius, recipe!!, active)
+      out.setPixels(pixels, (y - top) * w, w, 0, y, w, end - y)
+    }
+    return out
+  } catch (e: Exception) {
+    out.recycle()
+    throw e
+  }
+}
+
+private fun enhanceRows(pixels: IntArray, w: Int, h: Int, radius: Int, recipe: JSONObject, active: () -> Unit) {
+  val d = recipe.getJSONObject("detail")
+  val denoise = d.number("denoise").coerceIn(0.0, 1.0).toFloat()
+  val sharpen = d.number("sharpen").coerceIn(0.0, 1.0).toFloat()
+  val texture = d.number("texture").coerceIn(-1.0, 1.0).toFloat()
+  val clarity = d.number("clarity").coerceIn(-1.0, 1.0).toFloat()
+  val count = pixels.size
+  var rPlane = FloatArray(count)
+  var gPlane = FloatArray(count)
+  var bPlane = FloatArray(count)
+  for (i in 0 until count) {
+    val v = pixels[i]
+    rPlane[i] = linear[(v ushr 16) and 255].toFloat()
+    gPlane[i] = linear[(v ushr 8) and 255].toFloat()
+    bPlane[i] = linear[v and 255].toFloat()
+  }
+
+  if (denoise > 0f) {
+    val nr = FloatArray(count)
+    val ng = FloatArray(count)
+    val nb = FloatArray(count)
+    val sigma = 0.06f + 0.14f * denoise
+    val inv2Sigma2 = 1f / (2f * sigma * sigma)
+    for (y in 0 until h) {
+      if ((y and 15) == 0) active()
+      for (x in 0 until w) {
+        val c = y * w + x
+        val cr = rPlane[c]; val cg = gPlane[c]; val cb = bPlane[c]
+        var sr = 0f; var sg = 0f; var sb = 0f; var sw = 0f
+        for (dy in -1..1) {
+          val ny = (y + dy).coerceIn(0, h - 1) * w
+          for (dx in -1..1) {
+            val k = ny + (x + dx).coerceIn(0, w - 1)
+            val dr = rPlane[k] - cr; val dg = gPlane[k] - cg; val db = bPlane[k] - cb
+            val dist2 = dr * dr + dg * dg + db * db
+            val spatial = if (dx == 0 && dy == 0) 1f else if (dx == 0 || dy == 0) 0.5f else 0.25f
+            val weight = spatial * exp((-dist2 * inv2Sigma2).toDouble()).toFloat()
+            sr += rPlane[k] * weight; sg += gPlane[k] * weight; sb += bPlane[k] * weight
+            sw += weight
+          }
+        }
+        val inv = 1f / sw
+        nr[c] = cr + (sr * inv - cr) * denoise
+        ng[c] = cg + (sg * inv - cg) * denoise
+        nb[c] = cb + (sb * inv - cb) * denoise
+      }
+    }
+    rPlane = nr; gPlane = ng; bPlane = nb
+  }
+
+  if (sharpen != 0f || texture != 0f || clarity != 0f) {
+    val luma = FloatArray(count) { 0.2126f * rPlane[it] + 0.7152f * gPlane[it] + 0.0722f * bPlane[it] }
+    val tmp = FloatArray(count)
+    val blur = FloatArray(count)
+    val delta = FloatArray(count)
+
+    fun addBand(radius: Int, amount: Float, midtoneOnly: Boolean) {
+      if (amount == 0f) return
+      boxBlur(luma, tmp, blur, w, h, radius, active)
+      for (i in 0 until count) {
+        val diff = (luma[i] - blur[i]).coerceIn(-0.25f, 0.25f)
+        val mask = if (midtoneOnly) {
+          val y = luma[i].coerceIn(0f, 1f)
+          4f * y * (1f - y)
+        } else 1f
+        delta[i] += diff * amount * mask
+      }
+    }
+
+    addBand(1, sharpen * 0.75f, false)
+    addBand(3, texture * 0.45f, false)
+    addBand(radius, clarity * 0.4f, true)
+
+    for (i in 0 until count) {
+      val dY = delta[i]
+      if (dY == 0f) continue
+      rPlane[i] = (rPlane[i] + dY).coerceIn(0f, 1f)
+      gPlane[i] = (gPlane[i] + dY).coerceIn(0f, 1f)
+      bPlane[i] = (bPlane[i] + dY).coerceIn(0f, 1f)
+    }
+  }
+
+  for (i in 0 until count) {
+    val alpha = pixels[i] ushr 24
+    pixels[i] = Color.argb(
+      alpha,
+      channel(rPlane[i].toDouble()),
+      channel(gPlane[i].toDouble()),
+      channel(bPlane[i].toDouble()),
+    )
+  }
+}
+
+private fun grade(bitmap:Bitmap, recipe:JSONObject?, active: () -> Unit = {}):Bitmap {
+  val enhanced = enhanceDetail(bitmap, recipe, active)
+  val apply = colors(recipe, false, enhanced.height)
+  if (apply == null) return enhanced
+  val w=enhanced.width
+  val h=enhanced.height
   val count = w * h
   val pixels=if (count <= 800 * 800) {
     scratch.get()?.takeIf { it.size == count } ?: IntArray(count).also { scratch.set(it) }
   } else IntArray(count)
-  bitmap.getPixels(pixels,0,w,0,0,w,h)
+  enhanced.getPixels(pixels,0,w,0,0,w,h)
+  if (enhanced !== bitmap) enhanced.recycle()
   apply(pixels,w,0)
   return Bitmap.createBitmap(pixels,w,h,Bitmap.Config.ARGB_8888)
 }
@@ -271,7 +549,13 @@ internal fun installAtlas(hex:String) {
   atlas=InflaterInputStream(bytes.inputStream()).use { it.readBytes() }
 }
 
-private fun text(canvas:Canvas,node:JSONObject,paint:Paint) {
+private fun parseColorSafe(hex: String?, fallback: Int = Color.WHITE): Int {
+  if (hex.isNullOrEmpty()) return fallback
+  return runCatching { Color.parseColor(hex) }.getOrDefault(fallback)
+}
+
+private fun legacyGlyphText(canvas:Canvas,node:JSONObject,paint:Paint) {
+  if (!::atlas.isInitialized || !node.has("glyphs")) return
   val glyphs=node.getJSONArray("glyphs")
   val scale=node.getDouble("scale").toFloat()
   val color=paint.color
@@ -290,104 +574,341 @@ private fun text(canvas:Canvas,node:JSONObject,paint:Paint) {
   }
 }
 
-internal fun render(bitmap:Bitmap,spec:JSONObject,load:((String,Int)->Bitmap)?=null):Bitmap = timed("render") {
-  renderInto(bitmap,spec,load,{},null)
+private fun buildStaticLayout(text: String, paint: TextPaint, width: Int, align: Layout.Alignment, lineHeight: Float): StaticLayout {
+  return StaticLayout.Builder.obtain(text, 0, text.length, paint, max(1, width))
+    .setAlignment(align)
+    .setLineSpacing(0f, lineHeight)
+    .setIncludePad(false)
+    .build()
 }
 
-// Gallery scene export renders the same supported nodes at full canvas resolution.
-internal fun renderScene(spec:JSONObject,active:()->Unit,photo:(JSONObject,Canvas,Paint)->Unit):Bitmap = timed("render.scene") {
-  renderInto(null,spec,null,active,photo)
-}
-
-private fun renderInto(bitmap:Bitmap?,spec:JSONObject,load:((String,Int)->Bitmap)?,active:()->Unit,photo:((JSONObject,Canvas,Paint)->Unit)?):Bitmap {
-  val full=photo!=null
-  val edge=spec.optInt("edge",800).coerceIn(64,2048)
-  val src=bitmap?.let { if (spec.optBoolean("framing") && edge <= 720) it else scaled(it,edge) }
-  val recipe=spec.optJSONObject("recipe")
-  val nodes=spec.optJSONArray("nodes")
-  if(nodes==null) {
-    active()
-    val base=transform(requireNotNull(src),recipe?.optJSONObject("geometry"))
-    val result=grade(base,recipe)
-    if(base !== src && base !== result) base.recycle()
-    return result
+// Vector typography renderer: crisp outlines at any preview zoom or 4K export resolution,
+// with unclipped shadows, fit-to-text backgrounds, strokes, underline and full Unicode support.
+private fun drawVectorText(canvas: Canvas, app: AppContext?, node: JSONObject, width: Float, paint: Paint) {
+  val fontId = node.optString("font", "sans")
+  val bg = node.optJSONObject("background")?.takeIf { it.optBoolean("enabled", true) }
+  val shadow = node.optJSONObject("shadow")?.takeIf { it.optBoolean("enabled", true) }
+  val stroke = node.optJSONObject("stroke")?.takeIf { it.optBoolean("enabled", true) && it.optDouble("width", 0.0) > 0.0 }
+  if (!node.has("text") || (fontId == "signature" && node.has("glyphs") && bg == null && shadow == null && stroke == null)) {
+    legacyGlyphText(canvas, node, paint)
+    return
   }
-  val w=spec.getInt("width")
-  val h=spec.getInt("height")
-  val factor=if(full) 1f else edge.toFloat()/max(w,h)
-  val out=if(full) Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
-    else Bitmap.createBitmap(max(1,(w*factor).roundToInt()),max(1,(h*factor).roundToInt()),Bitmap.Config.ARGB_8888)
-  val canvas=Canvas(out)
-  canvas.scale(out.width.toFloat()/w,out.height.toFloat()/h)
-  val paint=Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
-  try {
-  for(i in 0 until nodes.length()){
-    active()
-    val n=nodes.getJSONObject(i)
-    canvas.save()
-    canvas.translate(n.getDouble("x").toFloat(),n.getDouble("y").toFloat())
-    val width=n.getInt("width").toFloat()
-    val height=n.getInt("height").toFloat()
-    if(n.has("rotation")) canvas.rotate(n.getDouble("rotation").toFloat(),width/2,height/2)
-    canvas.clipRect(0f,0f,width,height)
-    paint.color=Color.parseColor(n.optString("color","#ffffff"))
-    paint.alpha=(n.optDouble("opacity",1.0)*255).roundToInt()
-    when(n.getString("kind")){
-      "rect" -> canvas.drawRect(0f,0f,width,height,paint)
-      "text" -> text(canvas,n,paint)
-      "texture" -> {
-        val seed=n.getInt("seed")
-        val scale=n.getDouble("scale")
-        val density=n.getDouble("density")*paint.alpha
-        val widthPx=max(1,(width*factor).roundToInt())
-        val heightPx=max(1,(height*factor).roundToInt())
-        val noise=IntArray(widthPx*heightPx){
-          if (it and 0x3ffff == 0) active()
-          val x=((it%widthPx+.5)/factor/scale).toInt()
-          val y=((it/widthPx+.5)/factor/scale).toInt()
-          var v=seed xor (x*374761393) xor (y*668265263)
-          v=(v xor (v ushr 13))*1274126177
-          val alpha=(((v xor (v ushr 16)).toLong() and 0xffffffffL)*density/4294967296.0).roundToInt()
-          (alpha shl 24) or 0xffffff
-        }
-        val grain=Bitmap.createBitmap(noise,widthPx,heightPx,Bitmap.Config.ARGB_8888)
-        canvas.drawBitmap(grain,null,RectF(0f,0f,width,height),null)
-        grain.recycle()
-      }
-      "photo" -> {
-        active()
-        if (photo != null) {
-          photo(n,canvas,paint)
-          canvas.restore()
-          continue
-        }
-        val params=n.optJSONObject("recipe")
-        val input=if(n.has("assetId")) requireNotNull(load)(n.getString("assetId"),edge) else requireNotNull(src)
-        val geometry=params?.optJSONObject("geometry")
-        val crop=geometry?.optJSONObject("crop")
-        // Simple live crops can sample the cached image directly into the clipped cell.
-        if (spec.optBoolean("framing") && edge <= 720 && crop!=null && !crop.has("ratio") &&
-            geometry.optInt("rotation")==0 && !geometry.optBoolean("flipX") && !geometry.optBoolean("flipY") &&
-            colors(params,false,input.height)==null) {
-          val dw=width/crop.getDouble("width").toFloat()
-          val dh=height/crop.getDouble("height").toFloat()
-          val x=-dw*crop.getDouble("x").toFloat()
-          val y=-dh*crop.getDouble("y").toFloat()
-          canvas.drawBitmap(input,null,RectF(x,y,x+dw,y+dh),paint)
-          canvas.restore()
-          continue
-        }
-        val base=transform(input,geometry)
-        val layer=grade(base,params)
-        if (base !== input && base !== layer) base.recycle()
-        active()
-        canvas.drawBitmap(layer,null,RectF(0f,0f,width,height),paint)
-        if (layer !== input) layer.recycle()
-      }
+  val rawText = node.optString("text", "")
+  if (rawText.isEmpty()) return
+  val transformed = when (node.optString("transform", "none")) {
+    "uppercase" -> rawText.uppercase()
+    "lowercase" -> rawText.lowercase()
+    else -> rawText
+  }
+  val size = node.optDouble("size", 48.0).toFloat().coerceIn(8f, 512f)
+  val defaultWeight = if (fontId == "display" || fontId == "geist-black" || fontId == "sans-black" || fontId == "bebasneue") 800 else 400
+  val weight = when (val raw = node.opt("weight")) {
+    is Number -> raw.toInt().coerceIn(100, 900)
+    is String -> when (raw) {
+      "light" -> 300
+      "normal" -> 400
+      "medium" -> 500
+      "semibold" -> 600
+      "bold" -> 700
+      "black" -> 900
+      else -> defaultWeight
     }
+    else -> defaultWeight
+  }
+  val italic = node.optBoolean("italic", false)
+  val underline = node.optBoolean("underline", false)
+  val tracking = node.optDouble("tracking", 0.0).toFloat()
+  val lineHeight = node.optDouble("lineHeight", 1.15).toFloat().coerceIn(0.6f, 3f)
+  val align = when (node.optString("align", "left")) {
+    "center" -> Layout.Alignment.ALIGN_CENTER
+    "right" -> Layout.Alignment.ALIGN_OPPOSITE
+    else -> Layout.Alignment.ALIGN_NORMAL
+  }
+  val baseAlpha = (node.optDouble("opacity", 1.0) * 255.0).roundToInt().coerceIn(0, 255)
+  val fillColor = parseColorSafe(node.optString("color", "#ffffff"), Color.WHITE)
+  val customFont = if (node.has("customFont") && !node.isNull("customFont")) node.optString("customFont") else null
+
+  val tp = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG).apply {
+    textSize = size
+    typeface = Fonts.resolve(app, fontId, customFont, weight, italic)
+    if (tracking != 0f && size > 0f) letterSpacing = tracking / size
+    isUnderlineText = underline
+    color = fillColor
+    alpha = baseAlpha
+  }
+
+  val layout = buildStaticLayout(transformed, tp, max(1, width.roundToInt()), align, lineHeight)
+
+  // 1. Optional fit-to-text rounded background behind shadow & text.
+  if (bg != null) {
+    var minL = Float.MAX_VALUE
+    var maxR = 0f
+    for (line in 0 until layout.lineCount) {
+      minL = min(minL, layout.getLineLeft(line))
+      maxR = max(maxR, layout.getLineRight(line))
+    }
+    if (minL < maxR) {
+      val padX = bg.optDouble("paddingX", 16.0).toFloat()
+      val padY = bg.optDouble("paddingY", 10.0).toFloat()
+      val rad = bg.optDouble("radius", 8.0).toFloat().coerceAtLeast(0f)
+      val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = parseColorSafe(bg.optString("color", "#000000"), Color.BLACK)
+        alpha = (bg.optDouble("opacity", 0.72) * baseAlpha).roundToInt().coerceIn(0, 255)
+      }
+      canvas.drawRoundRect(RectF(minL - padX, -padY, maxR + padX, layout.height + padY), rad, rad, bgPaint)
+    }
+  }
+
+  // 2. Optional drop shadow (unclipped, rendered via BlurMaskFilter for reliable software & export fidelity).
+  if (shadow != null) {
+    val sx = shadow.optDouble("offsetX", 0.0).toFloat()
+    val sy = shadow.optDouble("offsetY", 6.0).toFloat()
+    val blur = shadow.optDouble("blur", 12.0).toFloat().coerceAtLeast(0f)
+    val shadowPaint = TextPaint(tp).apply {
+      color = parseColorSafe(shadow.optString("color", "#000000"), Color.BLACK)
+      alpha = (shadow.optDouble("opacity", 0.55) * baseAlpha).roundToInt().coerceIn(0, 255)
+      if (blur > 0.25f) maskFilter = BlurMaskFilter(blur, BlurMaskFilter.Blur.NORMAL)
+    }
+    val shadowLayout = buildStaticLayout(transformed, shadowPaint, max(1, width.roundToInt()), align, lineHeight)
+    canvas.save()
+    canvas.translate(sx, sy)
+    shadowLayout.draw(canvas)
     canvas.restore()
   }
-  active()
-  return out
-  } catch (e: Exception) { out.recycle(); throw e }
+
+  // 3. Optional outer stroke drawn behind fill so letterforms stay crisp.
+  if (stroke != null) {
+    val sw = stroke.optDouble("width", 2.0).toFloat().coerceAtLeast(0.5f)
+    val strokePaint = TextPaint(tp).apply {
+      style = Paint.Style.STROKE
+      strokeWidth = sw * 2f
+      strokeJoin = Paint.Join.ROUND
+      strokeCap = Paint.Cap.ROUND
+      color = parseColorSafe(stroke.optString("color", "#000000"), Color.BLACK)
+      alpha = (stroke.optDouble("opacity", 1.0) * baseAlpha).roundToInt().coerceIn(0, 255)
+    }
+    val strokeLayout = buildStaticLayout(transformed, strokePaint, max(1, width.roundToInt()), align, lineHeight)
+    strokeLayout.draw(canvas)
+  }
+
+  // 4. Crisp text fill.
+  layout.draw(canvas)
+}
+
+private fun shapePath(kind: String, width: Float, height: Float, radius: Float): Path {
+  val path = Path()
+  when (kind) {
+    "rounded" -> {
+      val r = radius.coerceIn(0f, min(width, height) / 2f)
+      path.addRoundRect(RectF(0f, 0f, width, height), r, r, Path.Direction.CW)
+    }
+    "ellipse" -> path.addOval(RectF(0f, 0f, width, height), Path.Direction.CW)
+    "triangle" -> {
+      path.moveTo(width / 2f, 0f)
+      path.lineTo(width, height)
+      path.lineTo(0f, height)
+      path.close()
+    }
+    "line" -> {
+      val thickness = max(2f, min(height, width * 0.08f))
+      val top = (height - thickness) / 2f
+      path.addRoundRect(RectF(0f, top, width, top + thickness), thickness / 2f, thickness / 2f, Path.Direction.CW)
+    }
+    "arrow" -> {
+      val headW = min(width * 0.42f, height * 0.85f)
+      val shaftH = max(2f, height * 0.28f)
+      val shaftTop = (height - shaftH) / 2f
+      val shaftEnd = max(0f, width - headW)
+      path.moveTo(0f, shaftTop)
+      path.lineTo(shaftEnd, shaftTop)
+      path.lineTo(shaftEnd, 0f)
+      path.lineTo(width, height / 2f)
+      path.lineTo(shaftEnd, height)
+      path.lineTo(shaftEnd, shaftTop + shaftH)
+      path.lineTo(0f, shaftTop + shaftH)
+      path.close()
+    }
+    else -> path.addRect(0f, 0f, width, height, Path.Direction.CW)
+  }
+  return path
+}
+
+private fun drawShape(canvas: Canvas, node: JSONObject, kind: String, width: Float, height: Float) {
+  val baseAlpha = (node.optDouble("opacity", 1.0) * 255.0).roundToInt().coerceIn(0, 255)
+  val fillOpacity = node.optDouble("fillOpacity", 1.0).coerceIn(0.0, 1.0)
+  val radius = node.optDouble("radius", if (kind == "rounded") min(width, height) * 0.16 else 0.0).toFloat()
+  val strokeWidth = node.optDouble("strokeWidth", 0.0).toFloat().coerceAtLeast(0f)
+  val strokeColorHex = if (node.has("strokeColor") && !node.isNull("strokeColor")) node.optString("strokeColor") else null
+  val shadow = node.optJSONObject("shadow")?.takeIf { it.optBoolean("enabled", true) }
+  val path = shapePath(kind, width, height, radius)
+
+  if (shadow != null) {
+    val sx = shadow.optDouble("offsetX", 0.0).toFloat()
+    val sy = shadow.optDouble("offsetY", 6.0).toFloat()
+    val blur = shadow.optDouble("blur", 12.0).toFloat().coerceAtLeast(0f)
+    val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      style = if (fillOpacity > 0.0) Paint.Style.FILL else Paint.Style.STROKE
+      if (fillOpacity <= 0.0) this.strokeWidth = max(2f, strokeWidth)
+      color = parseColorSafe(shadow.optString("color", "#000000"), Color.BLACK)
+      alpha = (shadow.optDouble("opacity", 0.5) * baseAlpha).roundToInt().coerceIn(0, 255)
+      if (blur > 0.25f) maskFilter = BlurMaskFilter(blur, BlurMaskFilter.Blur.NORMAL)
+    }
+    canvas.save()
+    canvas.translate(sx, sy)
+    canvas.drawPath(path, shadowPaint)
+    canvas.restore()
+  }
+
+  if (fillOpacity > 0.0) {
+    val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      style = Paint.Style.FILL
+      color = parseColorSafe(node.optString("color", "#ffffff"), Color.WHITE)
+      alpha = (fillOpacity * baseAlpha).roundToInt().coerceIn(0, 255)
+    }
+    canvas.drawPath(path, fillPaint)
+  }
+
+  if (strokeWidth > 0f && !strokeColorHex.isNullOrEmpty()) {
+    val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      style = Paint.Style.STROKE
+      this.strokeWidth = strokeWidth
+      strokeJoin = Paint.Join.ROUND
+      color = parseColorSafe(strokeColorHex, Color.WHITE)
+      alpha = baseAlpha
+    }
+    canvas.drawPath(path, strokePaint)
+  }
+}
+
+internal fun render(app: AppContext?, bitmap:Bitmap,spec:JSONObject,load:((String,Int)->Bitmap)?=null):Bitmap = timed("render") {
+  renderInto(app, bitmap, spec, 0, 0, load, {}, null)
+}
+
+// Gallery scene export renders all supported nodes directly at target output resolution (up to 4K / 12 MP).
+internal fun renderScene(
+  app: AppContext,
+  spec: JSONObject,
+  targetW: Int,
+  targetH: Int,
+  active: () -> Unit,
+  photo: (JSONObject, Canvas, Paint) -> Unit,
+): Bitmap = timed("render.scene") {
+  renderInto(app, null, spec, targetW, targetH, null, active, photo)
+}
+
+private fun renderInto(
+  app: AppContext?,
+  bitmap: Bitmap?,
+  spec: JSONObject,
+  targetW: Int,
+  targetH: Int,
+  load: ((String, Int) -> Bitmap)?,
+  active: () -> Unit,
+  photo: ((JSONObject, Canvas, Paint) -> Unit)?,
+): Bitmap {
+  val full = photo != null
+  val edge = spec.optInt("edge", 800).coerceIn(64, 2048)
+  val src = bitmap?.let { if (spec.optBoolean("framing") && edge <= 720) it else scaled(it, edge) }
+  val recipe = spec.optJSONObject("recipe")
+  val nodes = spec.optJSONArray("nodes")
+  if (nodes == null) {
+    active()
+    val base = transform(requireNotNull(src), recipe?.optJSONObject("geometry"))
+    val result = grade(base, recipe, active)
+    if (base !== src && base !== result) base.recycle()
+    return result
+  }
+  val w = spec.getInt("width")
+  val h = spec.getInt("height")
+  val outW = if (full && targetW > 0) targetW else if (full) w else max(1, (w * edge.toFloat() / max(w, h)).roundToInt())
+  val outH = if (full && targetH > 0) targetH else if (full) h else max(1, (h * edge.toFloat() / max(w, h)).roundToInt())
+  val factor = max(outW.toFloat() / w, outH.toFloat() / h)
+  val tx = (outW - w * factor) / 2f
+  val ty = (outH - h * factor) / 2f
+  val out = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
+  val canvas = Canvas(out)
+  canvas.translate(tx, ty)
+  canvas.scale(factor, factor)
+  val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+  try {
+    for (i in 0 until nodes.length()) {
+      active()
+      val n = nodes.getJSONObject(i)
+      val kind = n.getString("kind")
+      canvas.save()
+      canvas.translate(n.getDouble("x").toFloat(), n.getDouble("y").toFloat())
+      val width = n.getInt("width").toFloat()
+      val height = n.getInt("height").toFloat()
+      if (n.has("rotation")) canvas.rotate(n.getDouble("rotation").toFloat(), width / 2f, height / 2f)
+      paint.color = parseColorSafe(n.optString("color", "#ffffff"), Color.WHITE)
+      paint.alpha = (n.optDouble("opacity", 1.0) * 255).roundToInt().coerceIn(0, 255)
+      when (kind) {
+        "rect", "rounded", "ellipse", "triangle", "line", "arrow" -> {
+          drawShape(canvas, n, kind, width, height)
+        }
+        "text" -> {
+          drawVectorText(canvas, app, n, width, paint)
+        }
+        "texture" -> {
+          canvas.clipRect(0f, 0f, width, height)
+          val seed = n.getInt("seed")
+          val scale = n.getDouble("scale")
+          val density = n.getDouble("density") * paint.alpha
+          val widthPx = max(1, (width * factor).roundToInt())
+          val heightPx = max(1, (height * factor).roundToInt())
+          val noise = IntArray(widthPx * heightPx) {
+            if (it and 0x3ffff == 0) active()
+            val x = ((it % widthPx + .5) / factor / scale).toInt()
+            val y = ((it / widthPx + .5) / factor / scale).toInt()
+            var v = seed xor (x * 374761393) xor (y * 668265263)
+            v = (v xor (v ushr 13)) * 1274126177
+            val alpha = (((v xor (v ushr 16)).toLong() and 0xffffffffL) * density / 4294967296.0).roundToInt()
+            (alpha shl 24) or 0xffffff
+          }
+          val grain = Bitmap.createBitmap(noise, widthPx, heightPx, Bitmap.Config.ARGB_8888)
+          canvas.drawBitmap(grain, null, RectF(0f, 0f, width, height), null)
+          grain.recycle()
+        }
+        "photo" -> {
+          canvas.clipRect(0f, 0f, width, height)
+          active()
+          if (photo != null) {
+            photo(n, canvas, paint)
+            canvas.restore()
+            continue
+          }
+          val params = n.optJSONObject("recipe")
+          val input = if (n.has("assetId")) requireNotNull(load)(n.getString("assetId"), edge) else requireNotNull(src)
+          val geometry = params?.optJSONObject("geometry")
+          val crop = geometry?.optJSONObject("crop")
+          // Simple live crops can sample the cached image directly into the clipped cell.
+          if (spec.optBoolean("framing") && edge <= 720 && crop != null && !crop.has("ratio") &&
+            geometry.optInt("rotation") == 0 && !geometry.optBoolean("flipX") && !geometry.optBoolean("flipY") &&
+            colors(params, false, input.height) == null && !hasSpatialDetail(params)
+          ) {
+            val dw = width / crop.getDouble("width").toFloat()
+            val dh = height / crop.getDouble("height").toFloat()
+            val x = -dw * crop.getDouble("x").toFloat()
+            val y = -dh * crop.getDouble("y").toFloat()
+            canvas.drawBitmap(input, null, RectF(x, y, x + dw, y + dh), paint)
+            canvas.restore()
+            continue
+          }
+          val base = transform(input, geometry)
+          val layer = grade(base, params, active)
+          if (base !== input && base !== layer) base.recycle()
+          active()
+          canvas.drawBitmap(layer, null, RectF(0f, 0f, width, height), paint)
+          if (layer !== input) layer.recycle()
+        }
+      }
+      canvas.restore()
+    }
+    active()
+    return out
+  } catch (e: Exception) {
+    out.recycle()
+    throw e
+  }
 }

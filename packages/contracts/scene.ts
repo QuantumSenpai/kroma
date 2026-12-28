@@ -60,27 +60,82 @@ export function parseSvg(source: string) {
 	if (!body && shapes.length)
 		return { width: Number(root[1]), height: Number(root[2]), shapes };
 }
+
+export const shadowSpec = object({
+	color,
+	opacity: unit,
+	offsetX: z.number().min(-128).max(128),
+	offsetY: z.number().min(-128).max(128),
+	blur: z.number().min(0).max(128),
+});
+export type ShadowSpec = z.infer<typeof shadowSpec>;
+
+export const textBackgroundSpec = object({
+	color,
+	opacity: unit,
+	paddingX: z.number().min(0).max(128),
+	paddingY: z.number().min(0).max(128),
+	radius: z.number().min(0).max(128),
+});
+export type TextBackgroundSpec = z.infer<typeof textBackgroundSpec>;
+
+export const textStrokeSpec = object({
+	color,
+	width: z.number().min(0).max(32),
+	opacity: unit,
+});
+export type TextStrokeSpec = z.infer<typeof textStrokeSpec>;
+
+export const fontIds = [
+	// Legacy atlas & curated studio identifiers (preserved stably)
+	"display",
+	"mono",
+	"signature",
+	"serif",
+	"regular",
+	"pixel",
+	"manrope",
+	"spacegrotesk",
+	"dmserifdisplay",
+	"bebasneue",
+	// Extended scalable vector font identifiers (07J-R2)
+	"geist-light",
+	"geist-medium",
+	"geist-black",
+	"instrument-regular",
+	"mono-bold",
+	"sans",
+	"sans-condensed",
+	"sans-black",
+	"serif-classic",
+	"cursive",
+	"custom",
+] as const;
+
 const typography = object({
-	font: z.enum([
-		"display",
-		"mono",
-		"signature",
-		"serif",
-		"regular",
-		"pixel",
-		"manrope",
-		"spacegrotesk",
-		"dmserifdisplay",
-		"bebasneue",
-	]),
-	size: z.int().min(4).max(256),
-	tracking: z.number().min(-1).max(64).optional(),
+	font: z.enum(fontIds),
+	size: z.int().min(4).max(512),
+	tracking: z.number().min(-16).max(64).optional(),
 	lineHeight: z.number().min(0.8).max(3).optional(),
 	align: z.enum(["left", "center", "right"]).optional(),
+	customFont: z
+		.string()
+		.regex(/^[a-z0-9-]{1,64}$/)
+		.optional(),
+	customFontName: z.string().max(80).optional(),
+	weight: z.enum(["normal", "medium", "bold", "black"]).optional(),
+	italic: z.boolean().optional(),
+	underline: z.boolean().optional(),
+	transform: z.enum(["none", "uppercase", "lowercase"]).optional(),
+	background: textBackgroundSpec.optional(),
+	shadow: shadowSpec.optional(),
+	stroke: textStrokeSpec.optional(),
 });
 export type Typography = z.infer<typeof typography>;
+
 const node = object({
 	id,
+	name: z.string().max(80).optional(),
 	x: pos,
 	y: pos,
 	width: edge,
@@ -88,13 +143,22 @@ const node = object({
 	scale: z.number().min(0.05).max(8).optional(),
 	rotation: z.number().min(-360).max(360).optional(),
 	hidden: z.boolean().optional(),
+	locked: z.boolean().optional(),
 	opacity: unit.optional(),
 	mask: z.enum(["ellipse", "triangle"]).optional(),
 	blend: z.enum(["normal", "multiply", "screen"]).optional(),
 	paint: z.discriminatedUnion("kind", [
 		object({ kind: z.literal("group"), children }),
 		object({ kind: z.literal("layer"), type: typography.optional() }),
-		object({ kind: z.enum(["rect", "ellipse", "triangle"]), color }),
+		object({
+			kind: z.enum(["rect", "rounded", "ellipse", "triangle", "line", "arrow"]),
+			color,
+			fillOpacity: unit.optional(),
+			radius: z.number().min(0).max(512).optional(),
+			strokeColor: color.optional(),
+			strokeWidth: z.number().min(0).max(64).optional(),
+			shadow: shadowSpec.optional(),
+		}),
 		object({
 			kind: z.literal("svg"),
 			source: z

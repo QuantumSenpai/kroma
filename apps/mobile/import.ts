@@ -7,7 +7,13 @@ import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import { dimensions, maxBytes } from "../../packages/offline/photo/decode.ts";
 import { check } from "../../packages/offline/storage.ts";
 import type { Session } from "../../packages/offline/workspace.ts";
-import { stagePhoto, workingPng, photoProject, discard } from "./project.ts";
+import {
+	stagePhoto,
+	workingPng,
+	photoProject,
+	discard,
+	resolvePhoto,
+} from "./project.ts";
 
 import { engine } from "./native.ts";
 import {
@@ -54,6 +60,38 @@ export async function pickPhoto(
 		height,
 		{ signal },
 	);
+}
+
+// Import one additional photo or transparent PNG as a separate layer without mutating originals.
+export async function pickOverlayImage(
+	session: Session,
+	signal: AbortSignal,
+): Promise<{ assetId: string; width: number; height: number; name: string } | undefined> {
+	const result = await launchImageLibraryAsync({
+		mediaTypes: ["images"],
+		quality: 1,
+		allowsMultipleSelection: false,
+		selectionLimit: 1,
+	});
+	if (result.canceled || signal.aborted || !result.assets[0]) return;
+	const chosen = result.assets[0];
+	const prepared = await prepare(session, chosen, () => {}, signal);
+	let kept = false;
+	try {
+		const assetId = await session.run(async (tx) => {
+			active(signal);
+			return resolvePhoto(tx, prepared.asset);
+		});
+		kept = assetId === prepared.asset.id;
+		return {
+			assetId,
+			width: prepared.width,
+			height: prepared.height,
+			name: filename(chosen),
+		};
+	} finally {
+		if (!kept) await discard(session, prepared.asset);
+	}
 }
 function filename(asset: ImagePickerAsset) {
 	const filename =

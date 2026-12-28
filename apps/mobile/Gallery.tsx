@@ -1,28 +1,27 @@
-import { signed, signature, signatureId, slots, gradeSlot } from "./collage.ts";
-import type { Preset } from "../../packages/contracts/media.ts";
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
-import { Pressable, Text, View, ScrollView, Alert } from "react-native";
+import { Alert, Pressable, ScrollView, Text, View } from "react-native";
 const { default: Slider } =
 	require("@react-native-community/slider") as typeof import("@react-native-community/slider");
 import { Maximize2, Minimize2 } from "lucide-react-native";
-import type { Session, Project } from "../../packages/offline/workspace.ts";
+import type { Preset } from "../../packages/contracts/media.ts";
+import type { Raster } from "../../packages/offline/photo/decode.ts";
 import type { State } from "../../packages/offline/projects.ts";
 import { suggest } from "../../packages/offline/styles/auto.ts";
 import { previewLook } from "../../packages/offline/styles/preset.ts";
-import type { Raster } from "../../packages/offline/photo/decode.ts";
-import { regions, score, previousFrame } from "./recommend.ts";
+import type { Project, Session } from "../../packages/offline/workspace.ts";
+import { gradeSlot, signatureId, slots } from "./collage.ts";
+import { fitsWhole, withGrade, type Point } from "./designs.ts";
 import { samplePhoto, type Sample } from "./native.ts";
-import { design, designSizes, designSize, media } from "./project.ts";
+import { Preview } from "./Preview.tsx";
+import { designSize, designSizes, media } from "./project.ts";
+import { previousFrame, regions } from "./recommend.ts";
 import {
-	composePage,
-	collections,
-	slideNames,
-	fitsWhole,
-	currentFamily,
-	families,
-	withGrade,
-	type Point,
-} from "./designs.ts";
+	composeEditorial,
+	currentEditorialId,
+	editorialTemplates,
+	type EditorialTemplateDef,
+	type EditorialTemplateId,
+} from "./templates.ts";
 import {
 	Button,
 	Field,
@@ -33,7 +32,6 @@ import {
 	styles as s,
 	useReduced,
 } from "./ui.tsx";
-import { Preview } from "./Preview.tsx";
 
 type Props = {
 	slot: number;
@@ -66,7 +64,7 @@ export function Gallery(props: Props) {
 	if (!sample)
 		return (
 			<Text style={s.note}>
-				{sample === null ? "Could not read this photo." : "Preparing looks…"}
+				{sample === null ? "Could not read this photo." : "Preparing previews…"}
 			</Text>
 		);
 	return <Browse {...props} sample={sample} />;
@@ -76,9 +74,9 @@ const VariantTile = memo(function VariantTile({
 	session,
 	item,
 	document,
-	name,
+	id,
 	label,
-	reason,
+	tag,
 	picked,
 	expanded,
 	onPick,
@@ -86,12 +84,12 @@ const VariantTile = memo(function VariantTile({
 	session: Session;
 	item: State;
 	document?: Project;
-	name: string;
+	id: string;
 	label: string;
-	reason?: string;
+	tag?: string;
 	picked: boolean;
 	expanded: boolean;
-	onPick: (name: string) => void;
+	onPick: (id: string) => void;
 }) {
 	const reduced = useReduced();
 	const tileItem = useMemo(
@@ -105,10 +103,10 @@ const VariantTile = memo(function VariantTile({
 			accessibilityLabel={label}
 			onPress={() => {
 				haptic("select");
-				onPick(name);
+				onPick(id);
 			}}
 			style={({ pressed }) => ({
-				width: expanded ? 184 : 112,
+				width: expanded ? 168 : 108,
 				gap: space[1],
 				opacity: pressed ? 0.76 : 1,
 				transform: [{ scale: pressed && !reduced ? 0.97 : 1 }],
@@ -116,7 +114,7 @@ const VariantTile = memo(function VariantTile({
 		>
 			<View
 				style={{
-					height: expanded ? 232 : 136,
+					height: expanded ? 210 : 132,
 					padding: 2,
 					borderRadius: radius.sm,
 					borderWidth: picked ? 2 : 1,
@@ -131,7 +129,7 @@ const VariantTile = memo(function VariantTile({
 					<View
 						style={{ flex: 1, alignItems: "center", justifyContent: "center" }}
 					>
-						<Text style={s.note}>Check text</Text>
+						<Text style={s.note}>Edit copy</Text>
 					</View>
 				)}
 			</View>
@@ -149,32 +147,32 @@ const VariantTile = memo(function VariantTile({
 			>
 				{label}
 			</Text>
-			{!!reason && (
-				<Text numberOfLines={2} style={[s.note, { fontSize: 11, lineHeight: 14 }]}>
-					{reason}
+			{!!tag && (
+				<Text numberOfLines={1} style={[s.note, { fontSize: 11, lineHeight: 14 }]}>
+					{tag}
 				</Text>
 			)}
 		</Pressable>
 	);
 });
 
-const destinations = ["Square", "Feed", "Story", "Wide"];
-const intents = {
-	Portfolio: "portfolio",
-	Announcement: "launch",
-	Journal: "story",
-} as const;
+const TEMPLATE_CATEGORIES: readonly ("All" | EditorialTemplateDef["category"])[] = [
+	"All",
+	"Editorial",
+	"Poster",
+	"Cinema",
+	"Print",
+	"Banner",
+];
+
+const RATIO_LABELS = ["1:1", "4:5", "9:16", "16:9", "3:2"] as const;
 
 function Browse(props: Props & { sample: Sample }) {
 	const { session, looks, preview, apply, cancel, expanded, expand } = props;
-	const [grade, setGrade] = useState<{
-		item: State;
-		sample: Sample;
-		name: string;
-	}>();
-	const item = grade?.item ?? props.item,
-		sample = grade?.sample ?? props.sample;
+	const item = props.item;
+	const sample = props.sample;
 	const doc = item.document;
+
 	const current = useMemo(() => slots(doc)[props.slot], [doc, props.slot]);
 	const graded = useCallback(
 		(p: Project, recipe: ReturnType<typeof media>["recipe"]) =>
@@ -182,129 +180,69 @@ function Browse(props: Props & { sample: Sample }) {
 		[current, props.slot],
 	);
 
-	const [grading, loading] = useState(false);
-	const existing = currentFamily(doc);
-	const words = doc.layers
-		.filter((l) => l.id !== signatureId)
-		.flatMap((l) => (l.content.kind === "text" ? [l.content.text] : []));
-	if (!existing) words.reverse();
-	const [mark, setMark] = useState(signature(doc));
-	const [title, setTitle] = useState(words[0] ?? "");
-	const [caption, setCaption] = useState(words[1] ?? "");
-	const [all, showAll] = useState(true);
-	const [slide, setSlide] = useState<0 | 1 | 2 | 3>(() => {
-		const role = existing ? Number(doc.scene?.pages[0]?.id.slice(-2, -1)) : 3;
-		return role === 1 || role === 2 || role === 3 ? role : 0;
-	});
+	const existingTexts = useMemo(
+		() =>
+			doc.layers
+				.filter((l) => l.id !== signatureId && l.content.kind === "text")
+				.map((l) => (l.content.kind === "text" ? l.content.text : "")),
+		[doc.layers],
+	);
+
+	const [category, setCategory] = useState<
+		"All" | EditorialTemplateDef["category"]
+	>("All");
+	const [title, setTitle] = useState(existingTexts[0] ?? "");
+	const [subtitle, setSubtitle] = useState(existingTexts[1] ?? "");
+	const [strength, changeStrength] = useState(1);
+	const [choice, select] = useState<string | undefined>(() =>
+		looks ? undefined : currentEditorialId(doc),
+	);
+
 	const areas = useMemo(() => regions(sample), [sample]);
 	const [size, resize] = useState(() =>
 		doc.scene
 			? designSize(doc)
-			: sample.width > sample.height * 1.6
+			: sample.width > sample.height * 1.55
 				? 3
-				: sample.height > sample.width * 1.6
-					? 2
-					: Math.abs(sample.width - sample.height) < 4
-						? 0
-						: 1,
+				: sample.width > sample.height * 1.25
+					? 4
+					: sample.height > sample.width * 1.55
+						? 2
+						: Math.abs(sample.width - sample.height) < 4
+							? 0
+							: 1,
 	);
-	const [purpose, intent] = useState<"portfolio" | "launch" | "story">(
-		"portfolio",
-	);
-	const [strength, change] = useState(1);
-	const [choice, select] = useState<string>();
 	const [focus, move] = useState<Point>(
 		() => previousFrame(doc) ?? areas.focus,
 	);
 	const [fit, showWhole] = useState(() =>
-		existing ? fitsWhole(doc) : areas.uncertain,
+		currentEditorialId(doc) ? fitsWhole(doc) : areas.uncertain,
 	);
+
 	const [width, height] = designSizes[size]!;
 	const info = useMemo(() => {
 		try {
-			return suggest(sample, { width, height, purpose });
+			return suggest(sample, { width, height, purpose: "portfolio" });
 		} catch {
 			return undefined;
 		}
-	}, [sample, width, height, purpose]);
-	const classicKey = JSON.stringify([
-		title,
-		caption,
-		size,
-		purpose,
-		grade?.name,
-	]);
-	const [classics, setLegacy] = useState<
-		{ name: string; document: Project; key: string }[]
-	>([]);
-	const legacy = useMemo(
-		() => classics.filter((p) => p.key === classicKey),
-		[classics, classicKey],
-	);
-	useEffect(() => {
-		if (
-			slide !== 0 ||
-			(!all && choice !== "Dispatch" && choice !== "Horizon") ||
-			looks ||
-			legacy.length
-		)
-			return;
-		let live = true;
+	}, [sample, width, height]);
 
-		Promise.all(
-			["Dispatch", "Horizon"].map(async (name, i) => ({
-				name,
-				key: classicKey,
-				document: await design(
-					session,
-					item,
-					i,
-					title || "Your title",
-					caption || "Caption",
-					width,
-					height,
-					sample,
-					purpose,
-				),
-			})),
-		)
-			.then((rows) => {
-				if (live) setLegacy(rows);
-			})
-			.catch(() => {
-				if (live) setLegacy((prev) => (prev.length ? [] : prev));
-			});
-		return () => {
-			live = false;
-		};
-	}, [
-		all,
-		slide,
-		looks,
-		choice,
-		session,
-		item,
-		sample,
-		width,
-		height,
-		title,
-		caption,
-		purpose,
-		classicKey,
-		legacy,
-	]);
-	const anchor = useMemo(
+	const filteredTemplates = useMemo(
 		() =>
-			areas.anchor(sample.width / sample.height, width / height, focus, fit),
-		[areas, sample, width, height, focus, fit],
+			category === "All"
+				? editorialTemplates
+				: editorialTemplates.filter((t) => t.category === category),
+		[category],
 	);
+
 	const variants = useMemo<
 		{
-			name: string;
+			id: string;
+			label: string;
+			tag?: string;
 			document?: Project;
 			preset?: Preset;
-			error?: string;
-			reason?: string;
 		}[]
 	>(() => {
 		if (!info) return [];
@@ -325,92 +263,81 @@ function Browse(props: Props & { sample: Sample }) {
 				},
 				{
 					schemaVersion: 1,
+					name: "Noir",
+					edits: [],
+					intensity: 1,
+					look: {
+						version: 1,
+						colour: { saturation: -1 },
+						light: { contrast: 0.42, shadows: -0.18 },
+					},
+				},
+				{
+					schemaVersion: 1,
 					name: "Amber",
 					edits: [],
 					intensity: 1,
 					look: {
 						version: 1,
-						colour: { temperature: 0.72, saturation: 0.28 },
-						light: { shadows: 0.28 },
+						colour: { temperature: 0.65, saturation: 0.22 },
+						light: { shadows: 0.24 },
 					},
 				},
 			);
 			return [
 				{
-					name: "Original",
+					id: "Original",
+					label: "Original",
 					document: graded(doc, { version: 1, geometry: base.geometry }),
 				},
 				...presets.map((p) => ({
-					name: p.name,
+					id: p.name,
+					label: p.name,
 					preset: p,
 					document: graded(doc, previewLook(base, p, 1)),
 				})),
 			];
 		}
-		const bin = info.stats.dominant;
-		const color =
-			"#" +
-			[bin >> 4, (bin >> 2) & 3, bin & 3]
-				.map((v) => (32 + 64 * v).toString(16))
-				.join("");
-		const rows = families.map((name) => {
+
+		return filteredTemplates.map((tpl) => {
 			try {
-				const document = composePage(doc, name, {
-					slide,
+				const composed = composeEditorial(doc, tpl.id as EditorialTemplateId, {
 					size,
-					title: title || collections[name][1],
-					caption: !title && !caption ? collections[name][2] : caption,
+					title: title || tpl.defaultTitle,
+					subtitle: !title && !subtitle ? tpl.defaultSubtitle : subtitle,
 					aspect: info.stats.aspect,
 					sourceAspect: sample.sourceAspect,
 					focus,
 					fit,
-					color,
-					...anchor,
 				});
 				return {
-					name,
-					document,
-					...score(
-						document,
-						name,
-						focus,
-						anchor,
-						size,
-						purpose,
-						info.stats.median,
-						fit,
-						info.stats.aspect,
-					),
+					id: tpl.id,
+					label: tpl.name,
+					tag: tpl.category,
+					document: composed,
 				};
-			} catch (error) {
-				return { name, score: -1, error: (error as Error).message };
+			} catch {
+				return { id: tpl.id, label: tpl.name, tag: tpl.category };
 			}
 		});
-		return [
-			...(all ? rows : rows.sort((a, b) => (b.score ?? -1) - (a.score ?? -1))),
-			...(slide === 0 ? legacy : []),
-		];
 	}, [
-		doc,
-		graded,
-		current?.recipe,
-		looks,
 		info,
-		all,
-		slide,
-		legacy,
+		current?.recipe,
+		doc,
+		looks,
+		graded,
+		filteredTemplates,
 		size,
+		title,
+		subtitle,
+		sample.sourceAspect,
 		focus,
 		fit,
-		title,
-		caption,
-		sample,
-		anchor,
-		purpose,
 	]);
-	const chosen = variants.find((row) => row.name === choice);
+
+	const chosen = variants.find((v) => v.id === choice);
 	const selected = useMemo(() => {
-		if (chosen?.preset && strength !== 1)
+		if (chosen?.preset && strength !== 1) {
 			return graded(
 				doc,
 				previewLook(
@@ -419,57 +346,53 @@ function Browse(props: Props & { sample: Sample }) {
 					strength,
 				),
 			);
-		if (!chosen?.document || looks) return chosen?.document;
-		try {
-			return signed(chosen.document, mark);
-		} catch {
-			return undefined;
 		}
-	}, [chosen, doc, strength, mark, looks, graded, current?.recipe]);
+		return chosen?.document;
+	}, [chosen, doc, strength, graded, current?.recipe]);
+
 	useEffect(() => {
 		preview(selected);
 	}, [preview, selected]);
+
 	if (!info)
-		return <Text style={s.note}>Choose a photo with visible colors.</Text>;
-	const classic = choice === "Horizon" || choice === "Dispatch";
-	function save() {
+		return <Text style={s.note}>Choose a photo with visible tones.</Text>;
+
+	function commitSelection() {
 		if (!selected) return;
-		const commit = () => apply({ ...doc, ...selected, name: doc.name });
-		if (!looks && doc.scene)
+		const nextDoc = { ...doc, ...selected, name: doc.name };
+		if (!looks && doc.scene && currentEditorialId(doc) !== choice) {
 			Alert.alert(
-				"Replace this layout?",
-				"This replaces all pages and their layers. Undo restores them.",
-				[{ text: "Cancel" }, { text: "Replace", onPress: commit }],
+				"Apply this template?",
+				"Replaces the current layout. Undo restores your previous layers.",
+				[
+					{ text: "Cancel", style: "cancel" },
+					{ text: "Apply", onPress: () => apply(nextDoc) },
+				],
 			);
-		else commit();
+		} else {
+			apply(nextDoc);
+		}
 	}
-	const disabled =
-		grading ||
-		!selected ||
-		(!looks && (!title.trim() || (classic && !caption.trim())));
-	const rows =
-		all || looks
-			? variants
-			: variants.filter((v) => "document" in v && v.document).slice(0, 3);
-	if (!all && !looks && chosen && !rows.includes(chosen)) rows.push(chosen);
+
 	return (
 		<View style={{ gap: space[2] }}>
 			{!looks && (
 				<View style={s.row}>
-					<Button
-						grow
-						compact
-						selected={!all}
-						label="Recommended"
-						onPress={() => showAll(false)}
-					/>
-					<Button
-						grow
-						compact
-						selected={all}
-						label="Categories"
-						onPress={() => showAll(true)}
-					/>
+					<ScrollView
+						horizontal
+						showsHorizontalScrollIndicator={false}
+						contentContainerStyle={{ gap: space[2] }}
+					>
+						{TEMPLATE_CATEGORIES.map((cat) => (
+							<Button
+								key={cat}
+								compact
+								label={cat}
+								selected={category === cat}
+								onPress={() => setCategory(cat)}
+							/>
+						))}
+					</ScrollView>
 					<Button
 						only
 						icon={expanded ? Minimize2 : Maximize2}
@@ -478,51 +401,29 @@ function Browse(props: Props & { sample: Sample }) {
 					/>
 				</View>
 			)}
-			{!looks && (
-				<ScrollView
-					horizontal
-					showsHorizontalScrollIndicator={false}
-					contentContainerStyle={{ gap: space[2] }}
-				>
-					{([3, 0, 1, 2] as const).map((index) => (
-						<Button
-							key={index}
-							compact
-							label={slideNames[index]}
-							selected={slide === index}
-							onPress={() => {
-								if (classic) select(undefined);
-								setSlide(index);
-							}}
-						/>
-					))}
-				</ScrollView>
-			)}
+
 			<ScrollView
 				horizontal
 				showsHorizontalScrollIndicator={false}
 				keyboardShouldPersistTaps="handled"
 				contentContainerStyle={{ gap: space[2] }}
 			>
-				{rows.map((row) => {
-					const label =
-						collections[row.name as keyof typeof collections]?.[0] ?? row.name;
-					return (
-						<VariantTile
-							key={label}
-							session={session}
-							item={item}
-							document={"document" in row ? row.document : undefined}
-							name={row.name}
-							label={label}
-							reason={"reason" in row ? row.reason : undefined}
-							picked={choice === row.name}
-							expanded={expanded}
-							onPick={select}
-						/>
-					);
-				})}
+				{variants.map((row) => (
+					<VariantTile
+						key={row.id}
+						session={session}
+						item={item}
+						document={row.document}
+						id={row.id}
+						label={row.label}
+						tag={row.tag}
+						picked={choice === row.id}
+						expanded={expanded}
+						onPick={select}
+					/>
+				))}
 			</ScrollView>
+
 			{looks && choice && choice !== "Original" && (
 				<View style={s.row}>
 					<Text style={[s.label, { width: 88 }]}>
@@ -535,13 +436,14 @@ function Browse(props: Props & { sample: Sample }) {
 						step={0.01}
 						minimumValue={0}
 						maximumValue={1}
-						onValueChange={change}
+						onValueChange={changeStrength}
 						minimumTrackTintColor={palette.text}
 						maximumTrackTintColor={palette.divider}
 						thumbTintColor={palette.text}
 					/>
 				</View>
 			)}
+
 			{!looks && (
 				<>
 					<ScrollView
@@ -549,148 +451,49 @@ function Browse(props: Props & { sample: Sample }) {
 						showsHorizontalScrollIndicator={false}
 						contentContainerStyle={{ gap: space[2] }}
 					>
-						{destinations.map((d, i) => (
+						{RATIO_LABELS.map((label, i) => (
 							<Button
 								compact
 								selected={i === size}
-								key={d}
-								label={d + " " + ["1:1", "4:5", "9:16", "16:9"][i]}
+								key={label}
+								label={label}
 								onPress={() => resize(i)}
 							/>
 						))}
 					</ScrollView>
+
 					{choice && (
 						<>
-							<Text style={s.label}>
-								{collections[choice as keyof typeof collections]?.[0] ?? choice}{" "}
-								· Copy
-							</Text>
 							<Field
-								accessibilityLabel="Title"
+								accessibilityLabel="Headline"
 								multiline
-								placeholder="Your title"
+								placeholder="Headline (editable on canvas after applying)"
 								value={title}
 								onChangeText={setTitle}
 							/>
 							<Field
-								accessibilityLabel="Caption"
+								accessibilityLabel="Subtitle"
 								multiline
-								placeholder={
-									classic ? "Caption required" : "Caption (optional)"
-								}
-								value={caption}
-								onChangeText={setCaption}
+								placeholder="Subtitle (optional)"
+								value={subtitle}
+								onChangeText={setSubtitle}
 							/>
-							<Field
-								accessibilityLabel="Signature"
-								placeholder="Signature (optional)"
-								value={mark}
-								onChangeText={setMark}
-								maxLength={24}
-							/>
-							{chosen?.document && !selected && (
-								<Text style={s.note}>
-									Shorten the signature or use Latin letters.
-								</Text>
-							)}
-							{chosen && "error" in chosen && (
-								<Text style={s.note}>{chosen.error}</Text>
-							)}
-						</>
-					)}
-				</>
-			)}
-			{choice && (
-				<View style={s.row}>
-					<Button label="Cancel" grow onPress={cancel} />
-					<Button
-						label="Apply"
-						grow
-						kind="primary"
-						disabled={disabled}
-						onPress={save}
-					/>
-				</View>
-			)}
-			{!looks && (
-				<>
-					<ScrollView
-						horizontal
-						showsHorizontalScrollIndicator={false}
-						contentContainerStyle={{ gap: space[2] }}
-					>
-						{Object.entries(intents).map(([label, key]) => (
-							<Button
-								compact
-								key={key}
-								label={label}
-								selected={purpose === key}
-								onPress={() => intent(key)}
-							/>
-						))}
-					</ScrollView>
-					<View style={s.row}>
-						<Button
-							grow
-							compact
-							label="My edits"
-							disabled={grading}
-							selected={!grade}
-							onPress={() => setGrade(undefined)}
-						/>
-						{info.suggestions.map(({ pack }, i) => (
-							<Button
-								key={pack.preset.name}
-								grow
-								compact
-								label={pack.preset.name}
-								disabled={grading}
-								selected={grade?.name === pack.preset.name}
-								onPress={async () => {
-									loading(true);
-									try {
-										const base = props.item.document;
-										const preset = suggest(props.sample, {
-											width,
-											height,
-											purpose,
-										}).suggestions[i]!.pack.preset;
-										const nextItem = {
-											...props.item,
-											document: withGrade(
-												base,
-												previewLook(media(base).recipe, preset, 1),
-											),
-										};
-										setGrade({
-											item: nextItem,
-											sample: await samplePhoto(session, nextItem),
-											name: preset.name,
-										});
-									} catch {
-										Alert.alert("Could not preview this look");
-									} finally {
-										loading(false);
-									}
-								}}
-							/>
-						))}
-					</View>
-					{choice && !classic && (
-						<>
-							<Button
-								label="Fit whole photo"
-								selected={fit}
-								onPress={() => showWhole(!fit)}
-							/>
+							<View style={s.row}>
+								<Button
+									compact
+									label="Fit whole photo"
+									selected={fit}
+									onPress={() => showWhole(!fit)}
+								/>
+							</View>
 							{!fit &&
 								(["x", "y"] as const).map((axis) => (
 									<View key={axis} style={s.row}>
-										<Text style={[s.label, { width: 78 }]}>
-											{axis === "x" ? "Horizontal" : "Vertical"}
+										<Text style={[s.label, { width: 72 }]}>
+											{axis === "x" ? "Crop X" : "Crop Y"}
 										</Text>
 										<Slider
-											style={{ flex: 1, height: 48 }}
+											style={{ flex: 1, height: 42 }}
 											accessibilityLabel={"Focus " + axis}
 											value={focus[axis]}
 											step={0.02}
@@ -704,6 +507,19 @@ function Browse(props: Props & { sample: Sample }) {
 						</>
 					)}
 				</>
+			)}
+
+			{choice && (
+				<View style={s.row}>
+					<Button label="Cancel" grow onPress={cancel} />
+					<Button
+						label={looks ? "Apply look" : "Apply template"}
+						grow
+						kind="primary"
+						disabled={!selected}
+						onPress={commitSelection}
+					/>
+				</View>
 			)}
 		</View>
 	);

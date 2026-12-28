@@ -2,7 +2,7 @@ import { File, Paths } from "expo-file-system";
 import { sharing, saveFullPhoto } from "./native.ts";
 const configured = process.env.EXPO_PUBLIC_FACEBOOK_APP_ID ?? "";
 const appId = /^[1-9][0-9]{3,31}$/.test(configured) ? configured : "";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
 	Alert,
 	BackHandler,
@@ -11,13 +11,26 @@ import {
 	Text,
 	View,
 } from "react-native";
-import { Check, Download, Share2 } from "lucide-react-native";
-import { exportImage, socialSizes } from "../../packages/offline/export.ts";
-import type { Session } from "../../packages/offline/workspace.ts";
+const { default: Slider } =
+	require("@react-native-community/slider") as typeof import("@react-native-community/slider");
+import { Check, Download, Lock, Share2, Unlock } from "lucide-react-native";
+import { exportImage } from "../../packages/offline/export.ts";
+import type { Asset } from "../../packages/offline/media.ts";
 import type { State } from "../../packages/offline/projects.ts";
+import { read } from "../../packages/offline/storage.ts";
+import type { Session } from "../../packages/offline/workspace.ts";
+import { clampExportSize, exportPresets } from "./draftLifecycle.ts";
 import { compressAndroid, saveGallery, staged } from "./export.ts";
-import { nativeSize, type Format } from "./project.ts";
-import { Button, Header, Reveal, palette, space, styles as s } from "./ui.tsx";
+import { media, type Format } from "./project.ts";
+import {
+	Button,
+	Field,
+	Header,
+	Reveal,
+	palette,
+	space,
+	styles as s,
+} from "./ui.tsx";
 import { Preview } from "./Preview.tsx";
 
 export function ExportScreen({
@@ -33,6 +46,8 @@ export function ExportScreen({
 }) {
 	const [story, show] = useState<{ key: string; card: boolean }>();
 	const [available, enable] = useState(false);
+	const [sourceDims, setSourceDims] = useState<readonly [number, number]>();
+
 	useEffect(() => {
 		if (appId)
 			sharing
@@ -40,16 +55,60 @@ export function ExportScreen({
 				.then(enable)
 				.catch(() => enable(false));
 	}, []);
+
+	useEffect(() => {
+		let live = true;
+		try {
+			const photo = media(item.document);
+			session
+				.run((tx) => read<Asset>(tx, "asset/" + photo.assetId))
+				.then((asset) => {
+					if (live && asset?.info)
+						setSourceDims([asset.info.width, asset.info.height]);
+				})
+				.catch(() => {});
+		} catch {
+			// Scene without media layer
+		}
+		return () => {
+			live = false;
+		};
+	}, [session, item.document]);
+
 	function flat(key: string) {
 		return new File(Paths.cache, "kroma-share", key, "story.png");
 	}
 	const [named, include] = useState(false);
 	const title = named ? item.document.name : undefined;
-	const [type, setType] = useState(format);
-	const [size, setSize] = useState(0);
+	const [type, setType] = useState<Format>(format);
+	const [quality, setQuality] = useState(0.95);
+	const [presetId, setPresetId] = useState("original");
+	const [customMode, setCustomMode] = useState(false);
+	const [lockAspect, setLockAspect] = useState(true);
 	const [busy, setBusy] = useState(false);
 	const [saved, setSaved] = useState(false);
 	const job = useRef<AbortController | null>(null);
+
+	const presets = useMemo(
+		() => exportPresets(item.document, sourceDims),
+		[item.document, sourceDims],
+	);
+	const activePreset =
+		presets.find((p) => p.id === presetId) ?? presets[0]!;
+	const baseAspect = presets[0]!.width / presets[0]!.height;
+
+	const [customW, setCustomW] = useState(String(activePreset.width));
+	const [customH, setCustomH] = useState(String(activePreset.height));
+
+	const [width, height] = useMemo(() => {
+		if (!customMode) return [activePreset.width, activePreset.height] as const;
+		const pw = Number.parseInt(customW, 10);
+		const ph = Number.parseInt(customH, 10);
+		if (!Number.isFinite(pw) || !Number.isFinite(ph) || pw < 64 || ph < 64) {
+			return [activePreset.width, activePreset.height] as const;
+		}
+		return clampExportSize(pw, ph);
+	}, [customMode, customW, customH, activePreset]);
 
 	const leave = useCallback(() => {
 		if (story && !job.current) {
@@ -71,8 +130,6 @@ export function ExportScreen({
 		return () => sub.remove();
 	}, [busy, story, leave]);
 
-	const options = [nativeSize(item.document), ...Object.values(socialSizes)];
-	const [width, height] = options[size]!;
 	async function deliver(
 		action: "save" | "share" | "full" | "card" | "instagram",
 	) {
@@ -116,7 +173,16 @@ export function ExportScreen({
 			}
 			if (
 				action === "save" &&
-				(await saveFullPhoto(session, item, type, signal, width, height, title))
+				(await saveFullPhoto(
+					session,
+					item,
+					type,
+					signal,
+					width,
+					height,
+					title,
+					quality,
+				))
 			) {
 				setSaved(true);
 				return;
@@ -129,6 +195,7 @@ export function ExportScreen({
 					width,
 					height,
 					format: building ? "png" : type,
+					quality: building || type === "png" ? undefined : quality,
 					metadata: "strip",
 					range: "SDR",
 				},
@@ -170,6 +237,9 @@ export function ExportScreen({
 			setBusy(false);
 		}
 	}
+
+	const mp = ((width * height) / 1_000_000).toFixed(1);
+
 	return (
 		<View style={[s.page, { paddingHorizontal: 0 }]}>
 			<Header name={story ? "Instagram Story" : "Export"} back={leave} />
@@ -194,16 +264,17 @@ export function ExportScreen({
 			<ScrollView
 				style={{
 					flexGrow: 0,
-					maxHeight: "46%",
+					maxHeight: "48%",
 					backgroundColor: palette.surface,
 					borderTopWidth: 1,
 					borderTopColor: palette.divider,
 				}}
 				contentContainerStyle={{
 					paddingHorizontal: space[4],
-					paddingVertical: space[4],
+					paddingVertical: space[3],
 					gap: space[3],
 				}}
+				keyboardShouldPersistTaps="handled"
 			>
 				{story ? (
 					<>
@@ -244,13 +315,15 @@ export function ExportScreen({
 					</>
 				) : (
 					<>
-						<Text style={[s.label, { textAlign: "center" }]}>
-							{width} × {height} PX · {type.toUpperCase()}
+						<Text style={[s.label, { textAlign: "center", color: palette.text }]}>
+							{width} × {height} PX · {mp} MP · {type.toUpperCase()}
+							{type !== "png" ? ` · ${Math.round(quality * 100)}%` : " · LOSSLESS"}
 						</Text>
 						<View style={s.row}>
 							{(["png", "jpeg", "webp"] as const).map((f) => (
 								<Button
 									grow
+									compact
 									disabled={busy}
 									key={f}
 									label={f.toUpperCase()}
@@ -262,29 +335,122 @@ export function ExportScreen({
 								/>
 							))}
 						</View>
+						{type !== "png" && (
+							<View style={s.row}>
+								<Text style={[s.label, { width: 64 }]}>Quality</Text>
+								<Slider
+									style={{ flex: 1, height: 44 }}
+									accessibilityLabel="Export quality"
+									minimumValue={0.6}
+									maximumValue={1}
+									step={0.01}
+									value={quality}
+									onValueChange={(v) => {
+										setQuality(Math.round(v * 100) / 100);
+										setSaved(false);
+									}}
+									thumbTintColor={palette.text}
+									minimumTrackTintColor={palette.text}
+									maximumTrackTintColor={palette.divider}
+								/>
+								<Text style={[s.label, { width: 42, textAlign: "right" }]}>
+									{Math.round(quality * 100)}%
+								</Text>
+							</View>
+						)}
 						<ScrollView
 							horizontal
 							showsHorizontalScrollIndicator={false}
 							contentContainerStyle={{ gap: space[2] }}
 						>
-							{["Full size", "1:1", "4:5", "9:16", "16:9"].map((label, i) => (
+							{presets.map((preset) => (
 								<Button
-									key={label}
+									key={preset.id}
 									compact
 									disabled={busy}
-									label={label}
-									selected={size === i}
+									label={preset.label}
+									selected={!customMode && presetId === preset.id}
 									onPress={() => {
-										setSize(i);
+										setCustomMode(false);
+										setPresetId(preset.id);
+										setCustomW(String(preset.width));
+										setCustomH(String(preset.height));
 										setSaved(false);
 									}}
 								/>
 							))}
+							<Button
+								compact
+								disabled={busy}
+								label="Custom"
+								selected={customMode}
+								onPress={() => {
+									setCustomW(String(width));
+									setCustomH(String(height));
+									setCustomMode(true);
+									setSaved(false);
+								}}
+							/>
 						</ScrollView>
+						{customMode && (
+							<View style={s.row}>
+								<View style={{ flex: 1 }}>
+									<Field
+										accessibilityLabel="Custom width"
+										keyboardType="number-pad"
+										placeholder="Width"
+										value={customW}
+										onChangeText={(text) => {
+											const clean = text.replace(/[^0-9]/g, "");
+											setCustomW(clean);
+											if (lockAspect) {
+												const n = Number.parseInt(clean, 10);
+												if (Number.isFinite(n) && n > 0) {
+													setCustomH(String(Math.round(n / baseAspect)));
+												}
+											}
+											setSaved(false);
+										}}
+									/>
+								</View>
+								<Button
+									only
+									icon={lockAspect ? Lock : Unlock}
+									label={lockAspect ? "Unlock aspect ratio" : "Lock aspect ratio"}
+									selected={lockAspect}
+									onPress={() => setLockAspect((v) => !v)}
+								/>
+								<View style={{ flex: 1 }}>
+									<Field
+										accessibilityLabel="Custom height"
+										keyboardType="number-pad"
+										placeholder="Height"
+										value={customH}
+										onChangeText={(text) => {
+											const clean = text.replace(/[^0-9]/g, "");
+											setCustomH(clean);
+											if (lockAspect) {
+												const n = Number.parseInt(clean, 10);
+												if (Number.isFinite(n) && n > 0) {
+													setCustomW(String(Math.round(n * baseAspect)));
+												}
+											}
+											setSaved(false);
+										}}
+									/>
+								</View>
+							</View>
+						)}
 						<Text style={s.note}>
-							{size ? "Crops from the center. " : ""}
-							{type === "jpeg" ? "White background. " : ""}Location and personal
-							details stripped.
+							{!customMode && activePreset.crops
+								? "Center-cropped to ratio. "
+								: ""}
+							{type === "png"
+								? "Preserves transparency. "
+								: type === "jpeg"
+									? "Opaque white backing. "
+									: "Supports transparency. "}
+							Text and shapes render at output resolution. Metadata stripped.
 						</Text>
 						{sharing && (
 							<Button
@@ -333,7 +499,7 @@ export function ExportScreen({
 			>
 				<Button
 					grow
-					label={busy ? "Preparing…" : saved ? "Save again" : "Save to Gallery"}
+					label={busy ? "Exporting…" : saved ? "Save again" : "Save to Gallery"}
 					disabled={busy}
 					kind="primary"
 					icon={Download}

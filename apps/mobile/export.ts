@@ -46,7 +46,12 @@ export async function saveGallery(
 	}
 }
 
-export const compressAndroid: Compressor = async (image, format, signal) => {
+export const compressAndroid: Compressor = async (
+	image,
+	format,
+	signal,
+	quality = 0.95,
+) => {
 	const png = await encodePng(image, signal);
 	return staged(png, "png", signal, async (uri) => {
 		const context = ImageManipulator.manipulate(uri);
@@ -55,7 +60,7 @@ export const compressAndroid: Compressor = async (image, format, signal) => {
 			try {
 				active(signal);
 				const result = await ref.saveAsync({
-					compress: 0.95,
+					compress: Math.max(0.5, Math.min(1, quality)),
 					format: format === "jpeg" ? SaveFormat.JPEG : SaveFormat.WEBP,
 				});
 				const output = new File(result.uri);

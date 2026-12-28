@@ -3,6 +3,7 @@ import { Asset as GalleryAsset } from "expo-media-library";
 import { active } from "../../packages/offline/storage.ts";
 import { galleryName } from "./stage.ts";
 import { exportSpec, sceneExportSpec } from "./frames.ts";
+import type { ImportedFont } from "./fonts.ts";
 import type { Format } from "./project.ts";
 import { requireNativeView, requireOptionalNativeModule } from "expo";
 import { Platform, type ViewProps } from "react-native";
@@ -22,6 +23,7 @@ export const engine =
 		? requireOptionalNativeModule<{
 				clear(): void;
 				haptic(kind: "tap" | "select" | "confirm"): void;
+				importFont?(): Promise<ImportedFont | null>;
 				exportPhoto(spec: string, id: string, name: string): Promise<boolean>;
 				exportScene(spec: string, id: string, name: string): Promise<boolean>;
 				cancelExport(id: string): void;
@@ -132,6 +134,7 @@ export async function saveFullPhoto(
 	targetWidth: number,
 	targetHeight: number,
 	title?: string,
+	quality = 0.95,
 ) {
 	const worker = engine;
 	if (!worker) return false;
@@ -162,6 +165,7 @@ export async function saveFullPhoto(
 			sources,
 			targetWidth,
 			targetHeight,
+			quality,
 		});
 		const rendered =
 			"nodes" in spec

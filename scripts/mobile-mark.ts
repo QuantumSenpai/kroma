@@ -77,6 +77,7 @@ const paths = markPaths();
 await writeFile(
 	"apps/mobile/art/kroma-mark.svg",
 	`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${markViewBox} ${markViewBox}" fill="none">
+  <title>Kroma</title>
   <rect width="${markViewBox}" height="${markViewBox}" fill="#0A0A0A" />
 ${paths.map((d) => `  <path d="${d}" fill="#F5F5F5" />`).join("\n")}
 </svg>

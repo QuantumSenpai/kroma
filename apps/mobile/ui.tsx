@@ -1,4 +1,10 @@
-import { createContext, memo, useContext, type ReactNode } from "react";
+import {
+	createContext,
+	memo,
+	useContext,
+	useEffect,
+	type ReactNode,
+} from "react";
 import {
 	Pressable,
 	StyleSheet,
@@ -7,7 +13,15 @@ import {
 	View,
 	type TextInputProps,
 } from "react-native";
-import Animated, { FadeIn, FadeInDown } from "react-native-reanimated";
+import Animated, {
+	Easing,
+	FadeIn,
+	FadeInDown,
+	useAnimatedStyle,
+	useSharedValue,
+	withDelay,
+	withTiming,
+} from "react-native-reanimated";
 import { Svg, Path } from "react-native-svg";
 import { ChevronLeft, type LucideIcon } from "lucide-react-native";
 import { markPaths, markViewBox } from "./mark.ts";
@@ -291,5 +305,96 @@ export const Mark = memo(function Mark({
 				))}
 			</Svg>
 		</View>
+	);
+});
+
+const APERTURE_OFFSETS: readonly [number, number, number][] = [
+	[0, 10, 0],
+	[10, -7, 85],
+	[10, 7, 155],
+];
+
+// Aperture-inspired geometric reveal animating each of the 3 Kroma mark blades on UI thread.
+export const AnimatedMark = memo(function AnimatedMark({
+	size = 76,
+	color = palette.text,
+}: {
+	size?: number;
+	color?: string;
+}) {
+	const reduced = useReduced();
+	const scale = useSharedValue(reduced ? 1 : 0.94);
+	const p0 = useSharedValue(reduced ? 1 : 0);
+	const p1 = useSharedValue(reduced ? 1 : 0);
+	const p2 = useSharedValue(reduced ? 1 : 0);
+
+	useEffect(() => {
+		if (reduced) return;
+		const ease = Easing.out(Easing.cubic);
+		scale.value = withTiming(1, { duration: 420, easing: ease });
+		p0.value = withDelay(
+			APERTURE_OFFSETS[0]![2],
+			withTiming(1, { duration: 280, easing: ease }),
+		);
+		p1.value = withDelay(
+			APERTURE_OFFSETS[1]![2],
+			withTiming(1, { duration: 300, easing: ease }),
+		);
+		p2.value = withDelay(
+			APERTURE_OFFSETS[2]![2],
+			withTiming(1, { duration: 300, easing: ease }),
+		);
+	}, [reduced, scale, p0, p1, p2]);
+
+	const wrapStyle = useAnimatedStyle(() => ({
+		transform: [{ scale: scale.value }],
+	}));
+	const s0 = useAnimatedStyle(() => ({
+		opacity: p0.value,
+		transform: [
+			{ translateX: (1 - p0.value) * APERTURE_OFFSETS[0]![0] },
+			{ translateY: (1 - p0.value) * APERTURE_OFFSETS[0]![1] },
+		],
+	}));
+	const s1 = useAnimatedStyle(() => ({
+		opacity: p1.value,
+		transform: [
+			{ translateX: (1 - p1.value) * APERTURE_OFFSETS[1]![0] },
+			{ translateY: (1 - p1.value) * APERTURE_OFFSETS[1]![1] },
+		],
+	}));
+	const s2 = useAnimatedStyle(() => ({
+		opacity: p2.value,
+		transform: [
+			{ translateX: (1 - p2.value) * APERTURE_OFFSETS[2]![0] },
+			{ translateY: (1 - p2.value) * APERTURE_OFFSETS[2]![1] },
+		],
+	}));
+	const pieceStyles = [s0, s1, s2] as const;
+
+	return (
+		<Animated.View
+			accessible
+			accessibilityLabel="Kroma"
+			style={[{ width: size, height: size }, wrapStyle]}
+		>
+			{paths.map((d, idx) => (
+				<Animated.View
+					key={d}
+					style={[
+						{ position: "absolute", inset: 0 },
+						pieceStyles[idx],
+					]}
+				>
+					<Svg
+						width={size}
+						height={size}
+						viewBox={`0 0 ${markViewBox} ${markViewBox}`}
+					>
+						<Path d={d} fill={color} />
+					</Svg>
+				</Animated.View>
+			))}
+		</Animated.View>
 	);
 });

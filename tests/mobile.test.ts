@@ -144,7 +144,7 @@ test("transient preview leaves recipes alone and curves reach the native rendere
 	expect(frameSpec(state.document, true, recipe)).toEqual({});
 	const fallback = withGrade(state.document, {
 		...recipe,
-		detail: { sharpen: 0.3 },
+		detail: { blur: 2 },
 	});
 	expect(frameSpec(fallback)).toBeUndefined();
 	const original = await pixels(s, state.document, 24);
@@ -349,7 +349,12 @@ test("monochrome palette clears WCAG AA contrast and contextual tools hide inact
 		"Looks",
 		"Crop",
 		"Effects",
+		"Text",
+		"Shapes",
+		"Elements",
 		"Layouts",
+		"Collage",
+		"Enhance",
 	]);
 	const poster = await design(s, photo, 0, "Quiet", "Study", 540, 675);
 	expect(availableEditorTools(poster)).toEqual([
@@ -357,9 +362,12 @@ test("monochrome palette clears WCAG AA contrast and contextual tools hide inact
 		"Looks",
 		"Crop",
 		"Effects",
-		"Layouts",
 		"Text",
 		"Shapes",
+		"Elements",
+		"Layouts",
+		"Collage",
+		"Enhance",
 	]);
 });
 

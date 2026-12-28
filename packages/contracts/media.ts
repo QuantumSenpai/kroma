@@ -85,6 +85,7 @@ export const ExportSettings = object({
 	format: z.enum(["png", "jpeg", "webp", "tiff", "heif"]),
 	metadata: z.enum(["strip", "preserve"]),
 	range: z.enum(["SDR", "HDR"]),
+	quality: z.number().min(0.5).max(1).optional(),
 });
 export const ProjectDocument = object({
 	...version,

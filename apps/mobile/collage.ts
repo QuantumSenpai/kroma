@@ -1,28 +1,33 @@
-import {
-	Projects,
-	newState,
-	type State,
-} from "../../packages/offline/projects.ts";
-import type { Project, Session } from "../../packages/offline/workspace.ts";
-import { save } from "../../packages/offline/workspace.ts";
-import { check, active, read } from "../../packages/offline/storage.ts";
+import { ProjectDocument } from "../../packages/contracts/media.ts";
+import type { PhotoRecipe } from "../../packages/contracts/photo.ts";
+import { layoutText } from "../../packages/offline/graphics/text.ts";
 import type { Asset } from "../../packages/offline/media.ts";
 import {
-	designSizes,
+	newState,
+	Projects,
+	type State,
+} from "../../packages/offline/projects.ts";
+import { active, check, read } from "../../packages/offline/storage.ts";
+import type { Project, Session } from "../../packages/offline/workspace.ts";
+import { save } from "../../packages/offline/workspace.ts";
+import { framed, framing, inkFor } from "./designs.ts";
+import {
 	designSize,
+	designSizes,
+	discard,
 	media,
 	resolvePhoto,
-	discard,
 } from "./project.ts";
 
-import type { PhotoRecipe } from "../../packages/contracts/photo.ts";
-import { ProjectDocument } from "../../packages/contracts/media.ts";
-
-import { layoutText } from "../../packages/offline/graphics/text.ts";
-
-import { inkFor, framed, framing } from "./designs.ts";
-
 export type Slot = { assetId: string; recipe: PhotoRecipe; aspect: number };
+export type CollageStyle = {
+	margin?: number;
+	gap?: number;
+	background?: string;
+	border?: number;
+	radius?: number;
+};
+
 export const layouts = [
 	"Grid",
 	"Spotlight",
@@ -32,17 +37,49 @@ export const layouts = [
 	"Columns",
 	"Mosaic",
 ] as const;
+
+export const collageLayouts = [
+	...layouts,
+	"Editorial",
+	"Polaroid",
+	"Overlap",
+	"Story",
+	"Freeform",
+] as const;
+
 const prefix = "00000007-0001-4000-8000-";
 const key = (i: number) => prefix + String(i).padStart(12, "0");
 const layoutId = (i: number) => key(i < 3 ? i : 100 + i);
+
 export function layoutIndex(doc: Project) {
 	const page = doc.scene?.pages[0]?.id;
-	return layouts.findIndex((_, i) => page === layoutId(i));
+	return collageLayouts.findIndex((_, i) => page === layoutId(i));
 }
+
+export function isFreeformCollage(doc: Project) {
+	return layoutIndex(doc) === 11;
+}
+
+export function collageStyle(doc: Project): Required<CollageStyle> {
+	const bgNode = doc.scene?.nodes.find((n) => n.id === key(4));
+	const background =
+		bgNode?.paint.kind === "rect" ? bgNode.paint.color : "#faf9f6";
+	return {
+		margin: 32,
+		gap: 14,
+		background,
+		border: 0,
+		radius: 0,
+	};
+}
+
 export function slots(doc: Project): Slot[] {
 	if (layoutIndex(doc) < 0) return [];
-	return doc.layers.flatMap((l) => {
+	// Only the original hidden 1600-edge source records are slots. Users can hide any other layer.
+	return doc.layers.slice(0, 6).flatMap((l, index) => {
+		if (l.id !== key(11 + index)) return [];
 		const node = doc.scene!.nodes.find((n) => n.id === l.id);
+		if (!node || Math.max(node.width, node.height) !== 1600 || node.x || node.y) return [];
 		return node?.hidden && l.content.kind === "media"
 			? [
 					{
@@ -54,6 +91,7 @@ export function slots(doc: Project): Slot[] {
 			: [];
 	});
 }
+
 export function gradeSlot(
 	doc: Project,
 	index: number,
@@ -65,7 +103,7 @@ export function gradeSlot(
 	return {
 		...doc,
 		layers: doc.layers.map((l, i) => {
-			if (l.content.kind !== "media" || (!all && i % count !== index)) return l;
+			if (i >= count * 2 || !l.id.startsWith(prefix) || l.content.kind !== "media" || (!all && i % count !== index)) return l;
 			return {
 				...l,
 				content: {
@@ -75,6 +113,61 @@ export function gradeSlot(
 			};
 		}),
 	};
+}
+
+export function swapCollageSlots(
+	doc: Project,
+	indexA: number,
+	indexB: number,
+	style?: CollageStyle,
+): Project {
+	const current = slots(doc);
+	check(
+		indexA >= 0 &&
+			indexB >= 0 &&
+			indexA < current.length &&
+			indexB < current.length,
+		"invalid slot",
+	);
+	if (indexA === indexB) return doc;
+	const next = [...current];
+	[next[indexA], next[indexB]] = [next[indexB]!, next[indexA]!];
+	const [title = "", caption = ""] = words(doc);
+	return collage(
+		doc,
+		next,
+		Math.max(0, layoutIndex(doc)),
+		designSize(doc),
+		title,
+		caption,
+		signature(doc),
+		style ?? { background: collageStyle(doc).background },
+	);
+}
+
+export function replaceCollageSlot(
+	doc: Project,
+	index: number,
+	assetId: string,
+	aspect: number,
+	style?: CollageStyle,
+): Project {
+	const current = slots(doc);
+	check(index >= 0 && index < current.length, "invalid slot");
+	const next = current.map((slot, i) =>
+		i === index ? { assetId, aspect, recipe: { version: 1 as const } } : slot,
+	);
+	const [title = "", caption = ""] = words(doc);
+	return collage(
+		doc,
+		next,
+		Math.max(0, layoutIndex(doc)),
+		designSize(doc),
+		title,
+		caption,
+		signature(doc),
+		style ?? { background: collageStyle(doc).background },
+	);
 }
 
 export const signatureId = key(99);
@@ -103,7 +196,6 @@ export function signed(doc: Project, value = signature(doc)): Project {
 		!text || (!measured.overflow && !measured.missing),
 		"Shorten the signature",
 	);
-	// Prefer a free corner with a contrasting paper or photo backing.
 	const corners = [
 		[canvas.width - width - 32, canvas.height - height - 12],
 		[32, canvas.height - height - 12],
@@ -137,6 +229,7 @@ export function signed(doc: Project, value = signature(doc)): Project {
 
 	nodes.push({
 		id: signatureId,
+		name: "Signature",
 		x: old?.x ?? x,
 		y: old?.y ?? y,
 		width,
@@ -182,25 +275,38 @@ export function collage(
 	title = "",
 	caption = "",
 	mark = signature(doc),
+	style?: CollageStyle,
 ): Project {
 	const count = photos.length;
-	check(count >= 2 && count <= 6 && layouts[layout], "invalid collage");
-	const [a, b] = designSizes[size]!,
-		scale = 1080 / Math.min(a, b);
-	const w = a * scale,
-		h = b * scale;
-	const nodes: NonNullable<Project["scene"]>["nodes"] = [],
-		layers: Project["layers"] = [];
-	const paper = layout === 2 ? "#0c1921" : layout === 1 ? "#f5eee3" : "#faf9f6";
-	const ink = layout === 2 ? "#fffaf0" : "#191815";
+	check(count >= 2 && count <= 6 && collageLayouts[layout], "invalid collage");
+	const [a, b] = designSizes[Math.max(0, Math.min(designSizes.length - 1, size))]!;
+	const scale = 1080 / Math.min(a, b);
+	const w = Math.round(a * scale);
+	const h = Math.round(b * scale);
+	const nodes: NonNullable<Project["scene"]>["nodes"] = [];
+	const layers: Project["layers"] = [];
+
+	const defaultPaper =
+		layout === 2 || layout === 8 || layout === 9 || layout === 11
+			? "#101012"
+			: layout === 1 || layout === 7
+				? "#f5f2ec"
+				: "#faf9f6";
+	const paper = style?.background ?? defaultPaper;
+	const ink = inkFor(paper);
+	const borderThickness = Math.max(0, Math.min(28, Math.round(style?.border ?? 0)));
+	const cornerRadius = Math.max(0, Math.min(48, Math.round(style?.radius ?? 0)));
+
 	nodes.push({
 		id: key(4),
+		name: "Background",
 		x: 0,
 		y: 0,
 		width: w,
 		height: h,
 		paint: { kind: "rect", color: paper },
 	});
+
 	function photo(
 		i: number,
 		x: number,
@@ -208,14 +314,73 @@ export function collage(
 		width: number,
 		height: number,
 		hidden = false,
+		rotation = 0,
+		polaroidMat = false,
 	) {
+		const pw = Math.max(1, Math.round(width));
+		const ph = Math.max(1, Math.round(height));
+		const px = Math.round(x);
+		const py = Math.round(y);
+
+		if (!hidden && (polaroidMat || borderThickness > 0)) {
+			const matPad = polaroidMat ? Math.max(14, Math.round(pw * 0.048)) : borderThickness;
+			const matBottom = polaroidMat ? Math.max(46, Math.round(ph * 0.19)) : borderThickness;
+			const matId = key(200 + nodes.length);
+			nodes.push({
+				id: matId,
+				name: `Frame ${i + 1}`,
+				x: Math.max(0, px - matPad),
+				y: Math.max(0, py - matPad),
+				width: Math.min(w, pw + matPad * 2),
+				height: Math.min(h, ph + matPad + matBottom),
+				...(rotation ? { rotation } : {}),
+				paint:
+					cornerRadius > 0
+						? {
+								kind: "rounded",
+								color: polaroidMat ? "#F7F5F0" : ink === "#ffffff" ? "#262626" : "#FFFFFF",
+								radius: cornerRadius,
+								shadow: {
+									color: "#000000",
+									opacity: 0.32,
+									offsetX: 0,
+									offsetY: 8,
+									blur: 18,
+								},
+							}
+						: {
+								kind: "rect",
+								color: polaroidMat ? "#F7F5F0" : ink === "#ffffff" ? "#262626" : "#FFFFFF",
+								shadow: polaroidMat
+									? {
+											color: "#000000",
+											opacity: 0.42,
+											offsetX: 0,
+											offsetY: 10,
+											blur: 22,
+										}
+									: undefined,
+							},
+			});
+		}
+
 		const id = key(nodes.length + 10);
 		const { assetId, recipe, aspect } = photos[i]!;
-		nodes.push({ id, x, y, width, height, hidden, paint: { kind: "layer" } });
+		nodes.push({
+			id,
+			name: hidden ? `Source ${i + 1}` : `Photo ${i + 1}`,
+			x: px,
+			y: py,
+			width: pw,
+			height: ph,
+			...(rotation ? { rotation } : {}),
+			hidden,
+			paint: { kind: "layer" },
+		});
 		const crop = recipe.geometry?.crop;
 		const ratio =
 			crop?.ratio ?? (aspect * (crop?.width ?? 1)) / (crop?.height ?? 1);
-		const frame = framing(ratio, width / height, { x: 0.5, y: 0.5 });
+		const frame = framing(ratio, pw / ph, { x: 0.5, y: 0.5 });
 		layers.push({
 			id,
 			schemaVersion: 1,
@@ -228,6 +393,7 @@ export function collage(
 			},
 		});
 	}
+
 	photos.forEach(({ aspect }, i) => {
 		photo(
 			i,
@@ -238,12 +404,19 @@ export function collage(
 			true,
 		);
 	});
-	const pad = layout === 0 ? 16 : 48,
-		gap = layout === 2 ? 24 : 12;
+
+	const defaultPad = layout === 0 ? 16 : 48;
+	const defaultGap = layout === 2 ? 24 : 12;
+	const pad = Math.max(
+		0,
+		Math.min(120, Math.round(style?.margin ?? defaultPad)),
+	);
+	const gap = Math.max(0, Math.min(72, Math.round(style?.gap ?? defaultGap)));
 	const top = title.trim() ? 166 : pad;
-	const bottom = h - (caption.trim() ? 126 : 82);
-	const width = w - pad * 2,
-		height = bottom - top;
+	const bottom = h - (caption.trim() ? 126 : Math.max(pad, 82));
+	const width = Math.max(40, w - pad * 2);
+	const height = Math.max(40, bottom - top);
+
 	function row(
 		start: number,
 		n: number,
@@ -263,7 +436,9 @@ export function collage(
 			);
 		}
 	}
+
 	if (layout === 3) {
+		// Sidebar
 		const hero = Math.round(width * (count > 4 ? 0.48 : 0.61));
 		photo(0, pad, top, hero, height);
 		const rows = count > 4 ? 2 : count - 1;
@@ -282,6 +457,7 @@ export function collage(
 			start += n;
 		}
 	} else if (layout === 4) {
+		// Rows
 		for (let i = 0; i < count; i++) {
 			const y = Math.round(((height + gap) * i) / count);
 			photo(
@@ -293,8 +469,10 @@ export function collage(
 			);
 		}
 	} else if (layout === 5) {
+		// Columns
 		row(0, count, pad, top, width, height);
 	} else if (layout === 6) {
+		// Mosaic
 		const rows = Math.ceil(count / 2);
 		for (let r = 0; r < rows; r++) {
 			const y = Math.round(((height + gap) * r) / rows);
@@ -308,7 +486,7 @@ export function collage(
 				photo(2 * r + 1, pad + split + gap, top + y, width - split - gap, rh);
 		}
 	} else if (layout === 2) {
-		// Offset each strip and alternate tall and short frames.
+		// Filmstrip
 		const columns = count <= 3 ? count : count === 4 ? 2 : 3;
 		const columnWidth = Math.floor((width + gap) / columns) - gap;
 		const step = Math.round(height * 0.065);
@@ -323,6 +501,7 @@ export function collage(
 			else photo(i, x, top + stagger, columnWidth, height - step);
 		}
 	} else if (layout === 1) {
+		// Spotlight
 		const split = Math.round(
 			height * (count === 2 ? 0.62 : count > 4 ? 0.5 : 0.58),
 		);
@@ -340,7 +519,106 @@ export function collage(
 				width,
 				rh,
 			);
+	} else if (layout === 7) {
+		// Editorial asymmetric magazine layout
+		const heroW = Math.round(width * 0.64);
+		const heroH = Math.round(height * (count === 2 ? 0.84 : 0.66));
+		photo(0, pad, top, heroW, heroH);
+		const rightX = pad + heroW + gap;
+		const rightW = Math.max(40, width - heroW - gap);
+		if (count === 2) {
+			photo(1, rightX, top + Math.round(height * 0.16), rightW, heroH);
+		} else {
+			photo(1, rightX, top + Math.round(height * 0.08), rightW, heroH - Math.round(height * 0.08));
+			const rem = count - 2;
+			const stripY = top + heroH + gap;
+			const stripH = Math.max(40, height - heroH - gap);
+			row(2, rem, pad, stripY, width, stripH);
+		}
+	} else if (layout === 8) {
+		// Polaroid archival prints
+		const cols = count <= 2 ? 2 : count <= 4 ? 2 : 3;
+		const rows = Math.ceil(count / cols);
+		const cellW = Math.round((width - gap * (cols - 1)) / cols);
+		const cellH = Math.round((height - gap * (rows - 1)) / rows);
+		const tilts = [-3, 2.5, 2, -2.5, -1.5, 3];
+		for (let i = 0; i < count; i++) {
+			const c = i % cols;
+			const r = Math.floor(i / cols);
+			const insetX = Math.round(cellW * 0.1);
+			const insetTop = Math.round(cellH * 0.08);
+			const insetBottom = Math.round(cellH * 0.22);
+			photo(
+				i,
+				pad + c * (cellW + gap) + insetX,
+				top + r * (cellH + gap) + insetTop,
+				Math.max(40, cellW - insetX * 2),
+				Math.max(40, cellH - insetTop - insetBottom),
+				false,
+				tilts[i % tilts.length]!,
+				true,
+			);
+		}
+	} else if (layout === 9) {
+		// Overlap layered printed photographs
+		const cardW = Math.round(width * (count <= 3 ? 0.62 : 0.5));
+		const cardH = Math.round(height * (count <= 3 ? 0.56 : 0.46));
+		const stepX = count > 1 ? Math.round((width - cardW) / (count - 1)) : 0;
+		const stepY = count > 1 ? Math.round((height - cardH) / (count - 1)) : 0;
+		const tilts = [-2, 1.5, -1.5, 2, -1, 1.5];
+		for (let i = 0; i < count; i++) {
+			const x =
+				count === 2
+					? pad + i * stepX
+					: pad + (i % 2 === 0 ? Math.round(stepX * i * 0.72) : width - cardW - Math.round((count - 1 - i) * 18));
+			const y = top + i * stepY;
+			photo(
+				i,
+				Math.max(pad, Math.min(w - pad - cardW, x)),
+				Math.max(top, Math.min(bottom - cardH, y)),
+				cardW,
+				cardH,
+				false,
+				tilts[i % tilts.length]!,
+				false,
+			);
+		}
+	} else if (layout === 10) {
+		// Story cascade: dramatic top feature + rhythmic lower editorial strip
+		const topH = Math.round(height * 0.54);
+		photo(0, pad, top, width, topH);
+		const lowerY = top + topH + gap;
+		const lowerH = Math.max(40, height - topH - gap);
+		if (count === 2) {
+			photo(1, pad + Math.round(width * 0.14), lowerY, Math.round(width * 0.72), lowerH);
+		} else {
+			row(1, count - 1, pad, lowerY, width, lowerH);
+		}
+	} else if (layout === 11) {
+		// Freeform: independent movable/resizable/rotatable prints on studio mat
+		const anchors: readonly [number, number, number, number, number][] = [
+			[0.06, 0.06, 0.56, 0.48, -2],
+			[0.38, 0.42, 0.56, 0.48, 2.5],
+			[0.52, 0.08, 0.42, 0.36, 3],
+			[0.08, 0.52, 0.42, 0.38, -3],
+			[0.28, 0.26, 0.44, 0.4, 1],
+			[0.54, 0.58, 0.38, 0.34, -2],
+		];
+		for (let i = 0; i < count; i++) {
+			const [ax, ay, aw, ah, rot] = anchors[i % anchors.length]!;
+			photo(
+				i,
+				pad + Math.round(width * ax),
+				top + Math.round(height * ay),
+				Math.max(60, Math.round(width * aw)),
+				Math.max(60, Math.round(height * ah)),
+				false,
+				rot,
+				false,
+			);
+		}
 	} else {
+		// Grid (layout === 0)
 		const rows = count === 2 ? (w > h ? 1 : 2) : count > 4 && h > w ? 3 : 2;
 		let start = 0;
 		for (let r = 0; r < rows; r++) {
@@ -357,6 +635,7 @@ export function collage(
 			start += n;
 		}
 	}
+
 	function copy(
 		text: string,
 		y: number,
@@ -380,7 +659,15 @@ export function collage(
 			type.size--;
 		const fit = layoutText(text, type, width, height);
 		check(!fit.overflow && !fit.missing, "Shorten the text");
-		nodes.push({ id, x: 56, y, width, height, paint: { kind: "layer", type } });
+		nodes.push({
+			id,
+			name: font === "display" ? "Headline" : "Caption",
+			x: 56,
+			y,
+			width,
+			height,
+			paint: { kind: "layer", type },
+		});
 		layers.push({
 			schemaVersion: 1,
 			id,
@@ -434,8 +721,9 @@ export function bestFit(pages: (Project | undefined)[]) {
 		const images = slots(page);
 		let total = 0;
 		for (const [j, image] of images.entries()) {
-			const id = page.layers[images.length + j]!.id;
-			const n = page.scene!.nodes.find((node) => node.id === id)!;
+			const id = page.layers[images.length + j]?.id;
+			const n = id ? page.scene!.nodes.find((node) => node.id === id) : undefined;
+			if (!n) continue;
 			const ratio = n.width / n.height / image.aspect;
 			total += Math.min(ratio, 1 / ratio);
 		}

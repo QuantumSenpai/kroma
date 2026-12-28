@@ -77,14 +77,19 @@ export type Composition = {
 	backing?: boolean;
 };
 const prefix = "00000007-0000-4000-8000-";
+const editorialPrefix = "00000007-0002-4000-8000-";
 export function currentFamily(doc: Project) {
 	const page = doc.scene?.pages[0]?.id;
 	return page?.startsWith(prefix)
 		? families[Number(page.slice(-1)) - 1]
 		: undefined;
 }
+export function isTemplateScene(doc: Project) {
+	const page = doc.scene?.pages[0]?.id;
+	return !!(page?.startsWith(prefix) || page?.startsWith(editorialPrefix));
+}
 export function fitsWhole(doc: Project) {
-	if (!currentFamily(doc)) return false;
+	if (!isTemplateScene(doc)) return false;
 	const photos = doc.layers.filter((l) => l.content.kind === "media");
 	const main = photos[1]?.content;
 	return (
@@ -94,7 +99,7 @@ export function fitsWhole(doc: Project) {
 	);
 }
 export function withGrade(doc: Project, recipe: PhotoRecipe): Project {
-	const linked = currentFamily(doc);
+	const linked = isTemplateScene(doc);
 	const id = media(doc).id;
 	return {
 		...doc,

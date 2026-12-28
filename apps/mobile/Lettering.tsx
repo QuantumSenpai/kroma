@@ -1,224 +1,167 @@
-import { Surface } from "./native.ts";
-import { frameSpec } from "./frames.ts";
 import { useMemo, useState } from "react";
-import { View, ScrollView, Text, PanResponder, Alert } from "react-native";
-import type { Project } from "../../packages/offline/workspace.ts";
+import {
+	Alert,
+	FlatList,
+	Pressable,
+	ScrollView,
+	Text,
+	View,
+} from "react-native";
+const { default: Slider } =
+	require("@react-native-community/slider") as typeof import("@react-native-community/slider");
+import {
+	AlignCenter,
+	AlignLeft,
+	AlignRight,
+	Bold as BoldIcon,
+	Italic as ItalicIcon,
+	Plus,
+	Star,
+	Underline as UnderlineIcon,
+	Upload,
+} from "lucide-react-native";
 import type { SceneNode, Typography } from "../../packages/contracts/scene.ts";
-import { layoutText } from "../../packages/offline/graphics/text.ts";
 import { transform } from "../../packages/offline/graphics/layout.ts";
-import { place } from "./placement.ts";
-import { signatureId } from "./collage.ts";
-import { Button, Field, palette, space, styles as s } from "./ui.tsx";
+import type { Project, Session } from "../../packages/offline/workspace.ts";
+import {
+	filterFonts,
+	saveImportedFont,
+	fontKey,
+	missingCustomFont,
+	type FontCategory,
+	type FontPreferences,
+} from "./fonts.ts";
+import { engine, Surface } from "./native.ts";
+import {
+	addShapeLayer,
+	addTextLayer,
+	measureTextBox,
+	snapPosition,
+	updateNode,
+	type ShapeKind,
+} from "./sceneOps.ts";
+import {
+	Button,
+	Field,
+	haptic,
+	palette,
+	radius,
+	space,
+	styles as s,
+} from "./ui.tsx";
 
-type Props = { doc: Project; id: string; change: (p: Project) => void };
-function update(doc: Project, node: SceneNode) {
-	const scene = doc.scene!;
-	return {
-		...doc,
-		scene: {
-			...scene,
-			nodes: scene.nodes.map((n) => (n.id === node.id ? node : n)),
-		},
-	};
-}
+const swatches = [
+	["White", "#ffffff"],
+	["Snow", "#f5f5f0"],
+	["Silver", "#a3a3a3"],
+	["Graphite", "#272727"],
+	["Black", "#0a0a0a"],
+	["Cream", "#f5e8c7"],
+	["Sun", "#ffda58"],
+	["Coral", "#fc7356"],
+	["Crimson", "#d9383a"],
+	["Mint", "#88edbf"],
+	["Jade", "#046453"],
+	["Sky", "#5eb5ff"],
+	["Cobalt", "#284bac"],
+	["Lilac", "#cbbeff"],
+] as const;
 
-export function DragText({ doc, id, change }: Props) {
-	const [area, measure] = useState({ width: 0, height: 0 });
+const textTabs = [
+	"Edit",
+	"Font",
+	"Style",
+	"Color",
+	"Background",
+	"Shadow",
+	"Stroke",
+	"Spacing",
+	"Align",
+	"Opacity",
+	"Transform",
+] as const;
+type TextTab = (typeof textTabs)[number];
 
-	const node = useMemo(() => {
-		const n = doc.scene?.nodes.find((n) => n.id === id);
-		const l = doc.layers.find((l) => l.id === id);
-		if (
-			!n ||
-			n.rotation ||
-			n.paint.kind !== "layer" ||
-			!n.paint.type ||
-			l?.content.kind !== "text"
-		)
-			return n;
-		// Snap to the lettering rather than the original full-width template column.
-		const t = n.paint.type;
-		const layout = layoutText(l.content.text, t, n.width, n.height);
-		const width = Math.min(
-			n.width,
-			Math.ceil(Math.max(...layout.lines.map((line) => line.width))) + 4,
-		);
-		const offset = t.align === "right" ? 1 : t.align === "center" ? 0.5 : 0;
-		return { ...n, width, x: Math.round(n.x + (n.width - width) * offset) };
-	}, [doc, id]);
-	if (!node || node.hidden || !doc.canvas) return null;
-	return (
-		<Handle
-			node={node}
-			doc={doc}
-			change={change}
-			area={area}
-			measure={measure}
-		/>
-	);
-}
+const HEX_RE = /^#[0-9a-fA-F]{6}$/;
 
-function Handle({
-	node,
-	doc,
-	change,
-	area,
-	measure,
+function ColorBar({
+	value,
+	recents,
+	onChange,
 }: {
-	node: SceneNode;
-	doc: Project;
-	change: Props["change"];
-	area: { width: number; height: number };
-	measure: (v: { width: number; height: number }) => void;
+	value: string;
+	recents: string[];
+	onChange: (hex: string) => void;
 }) {
-	const [drag, move] = useState<ReturnType<typeof place>>();
-	const overlay = useMemo(() => {
-		const spec = Surface && frameSpec(update(doc, node));
-		const label = spec?.nodes?.find((n) => "id" in n && n.id === node.id);
-		if (!label) return;
-		return JSON.stringify({
-			key: "lettering",
-			overlay: true,
-			nodes: [{ ...label, x: 0, y: 0, rotation: 0 }],
-			width: node.width,
-			height: node.height,
-			edge: Math.min(1600, Math.max(96, node.width, node.height)),
-		});
-	}, [doc, node]);
-	const { width, height } = doc.canvas!;
-	const scale = Math.min(area.width / width, area.height / height);
-	const left = (area.width - width * scale) / 2,
-		top = (area.height - height * scale) / 2;
-	const safe = doc.scene?.pages[0]?.safe ?? 0;
-	const handlers = useMemo(() => {
-		const point = (x: number, y: number) =>
-			place(node, width, height, safe, x / scale, y / scale, 6 / scale);
-		return PanResponder.create({
-			onStartShouldSetPanResponder: () => true,
-			onPanResponderMove: (_, g) => {
-				const next = point(g.dx, g.dy);
-				move(next);
-			},
-			onPanResponderTerminate: () => {
-				move(undefined);
-			},
-			onPanResponderRelease: (_, g) => {
-				move(undefined);
-				if (Math.abs(g.dx) + Math.abs(g.dy) < 2) return;
-				const { x, y } = point(g.dx, g.dy);
-				change(update(doc, { ...node, x, y }));
-			},
-		});
-	}, [doc, node, width, height, safe, scale, change]);
+	const [hexInput, setHexInput] = useState(value);
+	const merged = useMemo(() => {
+		const seen = new Set<string>();
+		const out: [string, string][] = [];
+		for (const c of recents) {
+			const low = c.toLowerCase();
+			if (HEX_RE.test(low) && !seen.has(low)) {
+				seen.add(low);
+				out.push([low, low]);
+			}
+		}
+		for (const [label, hex] of swatches) {
+			const low = hex.toLowerCase();
+			if (!seen.has(low)) {
+				seen.add(low);
+				out.push([label, low]);
+			}
+		}
+		return out;
+	}, [recents]);
+
 	return (
-		<View
-			pointerEvents="box-none"
-			style={{ position: "absolute", inset: 0 }}
-			onLayout={(e) => measure(e.nativeEvent.layout)}
-		>
-			{scale > 0 && (
-				<View
-					pointerEvents="box-none"
-					style={{
-						position: "absolute",
-						left,
-						top,
-						width: width * scale,
-						height: height * scale,
-					}}
-				>
-					{drag &&
-						[1 / 3, 1 / 2, 2 / 3].map((v) => (
-							<View
-								key={v}
-								pointerEvents="none"
-								style={{ position: "absolute", inset: 0 }}
-							>
-								<View
-									style={{
-										position: "absolute",
-										top: height * scale * v,
-										height: 1,
-										width: "100%",
-										backgroundColor: "#ffffff55",
-									}}
-								/>
-								<View
-									style={{
-										position: "absolute",
-										left: width * scale * v,
-										width: 1,
-										height: "100%",
-										backgroundColor: "#ffffff55",
-									}}
-								/>
-							</View>
-						))}
-					{drag?.vertical !== undefined && (
-						<View
-							pointerEvents="none"
-							style={{
-								position: "absolute",
-								left: drag.vertical * scale,
-								width: 1.5,
-								height: "100%",
-								backgroundColor: palette.text,
-							}}
-						/>
-					)}
-					{drag?.horizontal !== undefined && (
-						<View
-							pointerEvents="none"
-							style={{
-								position: "absolute",
-								top: drag.horizontal * scale,
-								height: 1.5,
-								width: "100%",
-								backgroundColor: palette.text,
-							}}
-						/>
-					)}
-					<View
-						{...handlers.panHandlers}
-						hitSlop={14}
-						accessibilityLabel={
-							node.paint.kind === "rect" ? "Drag shape" : "Drag selected text"
-						}
-						style={{
-							position: "absolute",
-							left: (drag?.x ?? node.x) * scale,
-							top: (drag?.y ?? node.y) * scale,
-							width: node.width * scale,
-							height: node.height * scale,
-							borderColor: palette.text,
-							backgroundColor: drag
-								? node.paint.kind === "rect"
-									? node.paint.color
-									: "#ffffff22"
-								: "transparent",
-							transform: [{ rotate: (node.rotation ?? 0) + "deg" }],
+		<View style={{ gap: space[2] }}>
+			<ScrollView
+				horizontal
+				showsHorizontalScrollIndicator={false}
+				contentContainerStyle={{ gap: space[2] }}
+			>
+				{merged.map(([label, hex]) => (
+					<Button
+						key={hex}
+						compact
+						label={label}
+						swatch={hex}
+						selected={value.toLowerCase() === hex}
+						onPress={() => {
+							setHexInput(hex);
+							onChange(hex);
 						}}
-					>
-						{overlay && Surface && (
-							<Surface
-								pointerEvents="none"
-								style={{ flex: 1 }}
-								spec={overlay}
-								onFailure={() => {}}
-							/>
-						)}
-						<View
-							pointerEvents="none"
-							style={{
-								position: "absolute",
-								inset: 0,
-								borderWidth: 1.5,
-								borderColor: palette.text,
-							}}
-						/>
-					</View>
+					/>
+				))}
+			</ScrollView>
+			<View style={s.row}>
+				<View style={{ flex: 1 }}>
+					<Field
+						value={hexInput}
+						onChangeText={(next) => {
+							setHexInput(next);
+							const normalized = next.startsWith("#") ? next : `#${next}`;
+							if (HEX_RE.test(normalized)) onChange(normalized.toLowerCase());
+						}}
+						autoCapitalize="none"
+						autoCorrect={false}
+						maxLength={7}
+						placeholder="#FFFFFF"
+						accessibilityLabel="Hex colour"
+					/>
 				</View>
-			)}
+				<View
+					style={{
+						width: 44,
+						height: 44,
+						borderRadius: radius.sm,
+						backgroundColor: HEX_RE.test(value) ? value : "#ffffff",
+						borderWidth: 1,
+						borderColor: palette.divider,
+					}}
+				/>
+			</View>
 		</View>
 	);
 }
@@ -226,203 +169,1004 @@ function Handle({
 export function Lettering({
 	doc,
 	id,
+	session,
+	fontPreferences,
+	recentColors,
+	initialTab = "Edit",
+	onFontPrefsChange,
+	onUseColor,
+	onRecordFont,
+	onToggleFavFont,
 	change,
 	select,
 	save,
 	cancel,
-}: Props & {
+}: {
+	doc: Project;
+	id: string;
+	session: Session;
+	fontPreferences: FontPreferences;
+	recentColors: string[];
+	initialTab?: TextTab;
+	onFontPrefsChange: (prefs: FontPreferences) => void;
+	onUseColor: (hex: string) => void;
+	onRecordFont: (key: string) => void;
+	onToggleFavFont: (key: string) => void;
+	change: (p: Project) => void;
 	select: (id: string) => void;
 	save: () => void;
 	cancel: () => void;
 }) {
+	const [tab, setTab] = useState<TextTab>(initialTab);
+	const [fontQuery, setFontQuery] = useState("");
+	const [fontCategory, setFontCategory] = useState<FontCategory>("all");
+	const [favOnly, setFavOnly] = useState(false);
+	const [recentOnly, setRecentOnly] = useState(false);
+
 	const labels = doc.layers.filter((l) => l.content.kind === "text");
 	const node = doc.scene?.nodes.find((n) => n.id === id);
 	const layer = labels.find((l) => l.id === id)?.content;
-	const [error, setError] = useState("");
 	const [input, setInput] = useState(layer?.kind === "text" ? layer.text : "");
+	const [error, setError] = useState("");
+
+	const filteredFonts = useMemo(
+		() =>
+			filterFonts(fontPreferences, {
+				query: fontQuery,
+				category: fontCategory,
+				onlyFavourites: favOnly,
+				onlyRecents: recentOnly,
+			}),
+		[fontPreferences, fontQuery, fontCategory, favOnly, recentOnly],
+	);
+
+	function createFirstText() {
+		const { doc: next, id: newId } = addTextLayer(doc, () => session.uuid());
+		change(next);
+		select(newId);
+		setInput("Your headline");
+		setTab("Edit");
+	}
+
 	if (
 		!node ||
 		node.paint.kind !== "layer" ||
 		!node.paint.type ||
 		layer?.kind !== "text"
-	)
-		return <Text style={s.note}>Apply a layout to edit its text.</Text>;
+	) {
+		return (
+			<View style={{ gap: space[3], alignItems: "center", paddingVertical: space[2] }}>
+				<Text style={s.note}>
+					Add editable text directly onto your photograph — no layout required.
+				</Text>
+				<Button
+					kind="primary"
+					icon={Plus}
+					label="Add text"
+					onPress={createFirstText}
+				/>
+			</View>
+		);
+	}
+
 	const type = node.paint.type;
+	const missingFont = missingCustomFont(type, fontPreferences);
+	const canvas = doc.canvas!;
+
 	function edit(
 		style: Typography = type,
 		text = input,
-		color = layer!.kind === "text" ? layer!.color : "#ffffff",
+		color = layer?.kind === "text" ? layer.color : "#ffffff",
+		nodePatch?: Partial<SceneNode>,
 	) {
-		const canvas = doc.canvas!;
-		const max = layoutText(text, style, canvas.width, canvas.height);
-		const width = !layoutText(text, style, node!.width, node!.height).overflow
-			? node!.width
-			: Math.min(
-					canvas.width,
-					Math.max(
-						node!.width,
-						Math.ceil(Math.max(...max.lines.map((l) => l.width))) + 4,
-					),
-				);
-		const fit = layoutText(text, style, width, canvas.height);
-		const height = Math.max(
-			node!.height,
-			Math.ceil(fit.lines.at(-1)!.baseline + fit.descent) + 2,
+		if (!text.trim()) {
+			setError("Enter at least one character.");
+			return;
+		}
+		setError("");
+		const box = measureTextBox(
+			text,
+			style,
+			Math.max(node!.width, Math.round(canvas.width * 0.9)),
+			Math.round(canvas.height * 0.9),
 		);
-		const resized = {
+		const width = Math.min(canvas.width, Math.max(48, box.width));
+		const height = Math.min(canvas.height, Math.max(24, box.height));
+		const cx = node!.x + node!.width / 2;
+		const cy = node!.y + node!.height / 2;
+		const nextNode: SceneNode = {
 			...node!,
+			...nodePatch,
+			x: Math.round(
+				Math.max(-width * 0.5, Math.min(canvas.width - width * 0.5, cx - width / 2)),
+			),
+			y: Math.round(
+				Math.max(-height * 0.5, Math.min(canvas.height - height * 0.5, cy - height / 2)),
+			),
 			width,
 			height,
-			hidden: !text.trim(),
-			paint: { kind: "layer" as const, type: style },
+			paint: { kind: "layer", type: style },
 		};
-		const b = transform(resized);
-		if (
-			fit.missing ||
-			fit.overflow ||
-			b.width > canvas.width ||
-			b.height > canvas.height
-		)
-			return setError(
-				"Shorten the text or reduce the size. Use Latin characters.",
-			);
-		setError("");
-		const { x, y } = place(resized, canvas.width, canvas.height, 0, 0, 0, 0);
-		const next = update(doc, { ...resized, x, y });
+		const next = updateNode(doc, id, () => nextNode);
 		change({
 			...next,
-			layers: doc.layers.map((l) =>
+			layers: next.layers.map((l) =>
 				l.id === id ? { ...l, content: { kind: "text", text, color } } : l,
 			),
 		});
 	}
-	function rotate(value: number) {
-		const next = { ...node!, rotation: value };
-		const b = transform(next),
-			{ width, height } = doc.canvas!;
-		if (b.width > width || b.height > height)
-			return Alert.alert("Angle would clip the text");
-		const { x, y } = place(next, width, height, 0, 0, 0, 0);
-		change(update(doc, { ...next, x, y }));
+
+	function alignCanvas(axis: "left" | "centerH" | "right" | "top" | "centerV" | "bottom") {
+		const safe = doc.scene?.pages[0]?.safe ?? 24;
+		const next = updateNode(doc, id, (n) => {
+			if (axis === "left") return { ...n, x: safe };
+			if (axis === "centerH") return { ...n, x: Math.round((canvas.width - n.width) / 2) };
+			if (axis === "right") return { ...n, x: Math.round(canvas.width - safe - n.width) };
+			if (axis === "top") return { ...n, y: safe };
+			if (axis === "centerV") return { ...n, y: Math.round((canvas.height - n.height) / 2) };
+			return { ...n, y: Math.round(canvas.height - safe - n.height) };
+		});
+		haptic("select");
+		change(next);
 	}
+
+	function nudge(dx: number, dy: number) {
+		const snapped = snapPosition(
+			doc,
+			id,
+			node!.x + dx,
+			node!.y + dy,
+			node!.width,
+			node!.height,
+			node!.rotation ?? 0,
+			0,
+		);
+		change(updateNode(doc, id, (n) => ({ ...n, x: snapped.x, y: snapped.y })));
+	}
+
+	async function handleImportFont() {
+		if (!engine?.importFont) {
+			Alert.alert(
+				"Local font import",
+				"Custom .ttf and .otf import is available in the standalone Android app.",
+			);
+			return;
+		}
+		try {
+			const imported = await engine.importFont();
+			if (!imported) return;
+			const { chosen, prefs } = await saveImportedFont(session, imported);
+			onFontPrefsChange(prefs);
+			edit({
+				...type,
+				font: "custom",
+				customFont: chosen.id,
+				customFontName: chosen.name,
+			});
+		} catch {
+			Alert.alert(
+				"Could not import font",
+				"Select a valid .ttf or .otf font file under 12 MB.",
+			);
+		}
+	}
+
+	const bg = type.background;
+	const sh = type.shadow;
+	const st = type.stroke;
+
 	return (
 		<View style={{ gap: space[2] }}>
+			{/* Top row: Add new text + existing text layers selector */}
 			<ScrollView
 				horizontal
 				showsHorizontalScrollIndicator={false}
 				contentContainerStyle={{ gap: space[2] }}
 			>
+				<Button
+					compact
+					kind="primary"
+					icon={Plus}
+					label="Add text"
+					onPress={createFirstText}
+				/>
 				{labels.map((l, i) => (
 					<Button
 						key={l.id}
 						compact
-						label={l.id === signatureId ? "Signature" : "Text " + (i + 1)}
+						label={
+							(l.content.kind === "text" &&
+								l.content.text.split("\n")[0]?.trim().slice(0, 14)) ||
+							`Text ${i + 1}`
+						}
 						selected={id === l.id}
-						onPress={() => select(l.id)}
+						onPress={() => {
+							select(l.id);
+							if (l.content.kind === "text") setInput(l.content.text);
+						}}
 					/>
 				))}
 			</ScrollView>
+
+			{missingFont && (
+				<Text style={[s.note, { color: palette.danger }]}>
+					Missing imported font “{missingFont}” — displaying fallback until re-imported.
+				</Text>
+			)}
+
+			{/* Contextual 11-tab typography ribbon */}
 			<ScrollView
 				horizontal
 				showsHorizontalScrollIndicator={false}
-				contentContainerStyle={{ gap: space[2] }}
+				contentContainerStyle={{ gap: space[1] }}
 			>
-				{(
-					[
-						["manrope", "Manrope", undefined],
-						["dmserifdisplay", "DM Serif Display", undefined],
-						["spacegrotesk", "Space Grotesk", undefined],
-						["bebasneue", "Bebas Neue", undefined],
-						["display", "Geist Bold", "Bold"],
-						["regular", "Geist", "Geist"],
-						["serif", "Instrument Serif", "Serif"],
-						["mono", "Plex Mono", "Mono"],
-						["pixel", "Geist Pixel", "Pixel"],
-						["signature", "Yellowtail", undefined],
-					] as const
-				).map(([font, name, face]) => (
+				{textTabs.map((t) => (
 					<Button
-						key={font}
+						key={t}
 						compact
-						label={name}
-						face={face}
-						selected={type.font === font}
+						kind={tab === t ? "plain" : "quiet"}
+						selected={tab === t}
+						label={t}
+						onPress={() => setTab(t)}
+					/>
+				))}
+			</ScrollView>
+
+			{tab === "Edit" && (
+				<View style={{ gap: space[2] }}>
+					<Field
+						accessibilityLabel="Text content"
+						value={input}
+						multiline
+						maxLength={400}
+						placeholder="Type your text…"
+						onChangeText={(text) => {
+							setInput(text);
+							if (text.trim()) edit(type, text);
+							else setError("Enter at least one character.");
+						}}
+					/>
+					{!!error && (
+						<Text style={[s.note, { color: palette.danger }]}>{error}</Text>
+					)}
+				</View>
+			)}
+
+			{tab === "Font" && (
+				<View style={{ gap: space[2] }}>
+					<View style={s.row}>
+						<View style={{ flex: 1 }}>
+							<Field
+								value={fontQuery}
+								onChangeText={setFontQuery}
+								placeholder="Search fonts…"
+								accessibilityLabel="Search fonts"
+							/>
+						</View>
+						<Button
+							compact
+							icon={Upload}
+							label="Import"
+							onPress={handleImportFont}
+						/>
+					</View>
+					<ScrollView
+						horizontal
+						showsHorizontalScrollIndicator={false}
+						contentContainerStyle={{ gap: space[1] }}
+					>
+						<Button
+							compact
+							label="Recent"
+							selected={recentOnly}
+							onPress={() => {
+								setRecentOnly(!recentOnly);
+								setFavOnly(false);
+							}}
+						/>
+						<Button
+							compact
+							label="Saved"
+							selected={favOnly}
+							onPress={() => {
+								setFavOnly(!favOnly);
+								setRecentOnly(false);
+							}}
+						/>
+						{(
+							[
+								["all", "All"],
+								["sans", "Sans"],
+								["display", "Display"],
+								["editorial", "Serif"],
+								["mono", "Mono"],
+								["script", "Script"],
+								["custom", "Imported"],
+							] as const
+						).map(([cat, title]) => (
+							<Button
+								key={cat}
+								compact
+								label={title}
+								selected={!favOnly && !recentOnly && fontCategory === cat}
+								onPress={() => {
+									setFavOnly(false);
+									setRecentOnly(false);
+									setFontCategory(cat);
+								}}
+							/>
+						))}
+					</ScrollView>
+					<FlatList
+						horizontal
+						data={filteredFonts}
+						keyExtractor={(item) => fontKey(item.id, item.customFont)}
+						showsHorizontalScrollIndicator={false}
+						contentContainerStyle={{ gap: space[2] }}
+						initialNumToRender={8}
+						windowSize={4}
+						renderItem={({ item }) => {
+							const k = fontKey(item.id, item.customFont);
+							const active =
+								type.font === item.id &&
+								(item.id !== "custom" || type.customFont === item.customFont);
+							const isFav = fontPreferences.favourites.includes(k);
+							const previewSample = input.trim().slice(0, 14) || item.label;
+							return (
+								<Pressable
+									accessibilityRole="button"
+									accessibilityState={{ selected: active }}
+									onPress={() => {
+										haptic("select");
+										onRecordFont(k);
+										edit({
+											...type,
+											font: item.id,
+											customFont: item.customFont,
+											customFontName:
+												item.id === "custom" ? item.label.slice(0, 80) : undefined,
+										});
+									}}
+									style={{
+										width: 132,
+										padding: space[2],
+										borderRadius: radius.sm,
+										backgroundColor: active ? palette.active : palette.elevated,
+										borderWidth: 1,
+										borderColor: active ? palette.text : palette.divider,
+										gap: 4,
+									}}
+								>
+									<View style={s.bar}>
+										{item.customFont && Surface ? (
+											<Surface
+												pointerEvents="none"
+												style={{ flex: 1, height: 24 }}
+												spec={JSON.stringify({
+													key: k, small: true, overlay: true, width: 192, height: 48, edge: 288,
+													nodes: [{ kind: "text", font: "custom", customFont: item.customFont,
+														text: previewSample, x: 0, y: 0, width: 192, height: 48,
+														size: 32, color: palette.text }],
+												})}
+												onFailure={() => setError("Could not preview this font.")}
+											/>
+										) : (
+										<Text
+											numberOfLines={1}
+											style={{
+												flex: 1,
+												color: palette.text,
+												fontFamily: item.rnFamily,
+												fontSize: 16,
+											}}
+										>
+											{previewSample}
+										</Text>
+										)}
+										<Pressable
+											accessibilityRole="button"
+											accessibilityLabel={`Favourite ${item.label}`}
+											hitSlop={8}
+											onPress={() => onToggleFavFont(k)}
+										>
+											<Star
+												size={14}
+												color={isFav ? palette.text : palette.secondary}
+												fill={isFav ? palette.text : "transparent"}
+											/>
+										</Pressable>
+									</View>
+									<Text numberOfLines={1} style={[s.label, { fontSize: 10 }]}>
+										{item.label}
+									</Text>
+								</Pressable>
+							);
+						}}
+					/>
+				</View>
+			)}
+
+			{tab === "Style" && (
+				<View style={{ gap: space[2] }}>
+					<View style={s.row}>
+						<Text style={[s.label, { width: 52 }]}>{type.size}px</Text>
+						<Slider
+							style={{ flex: 1, height: 48 }}
+							accessibilityLabel="Font size"
+							minimumValue={12}
+							maximumValue={280}
+							step={1}
+							value={type.size}
+							minimumTrackTintColor={palette.text}
+							maximumTrackTintColor={palette.divider}
+							thumbTintColor={palette.text}
+							onValueChange={(v) => edit({ ...type, size: Math.round(v) })}
+						/>
+					</View>
+					<ScrollView
+						horizontal
+						showsHorizontalScrollIndicator={false}
+						contentContainerStyle={{ gap: space[2] }}
+					>
+						<Button
+							compact
+							icon={BoldIcon}
+							label="Bold"
+							selected={type.weight === "bold" || type.weight === "black"}
+							onPress={() =>
+								edit({
+									...type,
+									weight:
+										type.weight === "bold" || type.weight === "black"
+											? "normal"
+											: "bold",
+								})
+							}
+						/>
+						<Button
+							compact
+							icon={ItalicIcon}
+							label="Italic"
+							selected={!!type.italic}
+							onPress={() => edit({ ...type, italic: !type.italic })}
+						/>
+						<Button
+							compact
+							icon={UnderlineIcon}
+							label="Underline"
+							selected={!!type.underline}
+							onPress={() => edit({ ...type, underline: !type.underline })}
+						/>
+						<Button
+							compact
+							label="AA"
+							selected={type.transform === "uppercase"}
+							onPress={() =>
+								edit({
+									...type,
+									transform:
+										type.transform === "uppercase" ? "none" : "uppercase",
+								})
+							}
+						/>
+						<Button
+							compact
+							label="aa"
+							selected={type.transform === "lowercase"}
+							onPress={() =>
+								edit({
+									...type,
+									transform:
+										type.transform === "lowercase" ? "none" : "lowercase",
+								})
+							}
+						/>
+					</ScrollView>
+				</View>
+			)}
+
+			{tab === "Color" && (
+				<ColorBar
+					value={layer.color}
+					recents={recentColors}
+					onChange={(hex) => {
+						onUseColor(hex);
+						edit(type, input, hex);
+					}}
+				/>
+			)}
+
+			{tab === "Background" && (
+				<View style={{ gap: space[2] }}>
+					<View style={s.row}>
+						<Button
+							grow
+							compact
+							label={bg ? "Background on" : "Enable background"}
+							selected={!!bg}
+							onPress={() =>
+								edit({
+									...type,
+									background: bg
+										? undefined
+										: {
+												color: "#0a0a0a",
+												opacity: 0.72,
+												paddingX: 18,
+												paddingY: 10,
+												radius: 10,
+											},
+								})
+							}
+						/>
+					</View>
+					{bg && (
+						<>
+							<ColorBar
+								value={bg.color}
+								recents={recentColors}
+								onChange={(hex) => {
+									onUseColor(hex);
+									edit({ ...type, background: { ...bg, color: hex } });
+								}}
+							/>
+							<View style={s.row}>
+								<Text style={[s.label, { width: 64 }]}>Opacity</Text>
+								<Slider
+									style={{ flex: 1, height: 44 }}
+									accessibilityLabel="Background opacity"
+									minimumValue={0}
+									maximumValue={1}
+									step={0.02}
+									value={bg.opacity}
+									minimumTrackTintColor={palette.text}
+									maximumTrackTintColor={palette.divider}
+									thumbTintColor={palette.text}
+									onValueChange={(v) =>
+										edit({ ...type, background: { ...bg, opacity: v } })
+									}
+								/>
+							</View>
+							<View style={s.row}>
+								<Text style={[s.label, { width: 64 }]}>Pad X</Text>
+								<Slider
+									style={{ flex: 1, height: 44 }}
+									accessibilityLabel="Background horizontal padding"
+									minimumValue={0}
+									maximumValue={80}
+									step={1}
+									value={bg.paddingX}
+									minimumTrackTintColor={palette.text}
+									maximumTrackTintColor={palette.divider}
+									thumbTintColor={palette.text}
+									onValueChange={(v) =>
+										edit({
+											...type,
+											background: { ...bg, paddingX: Math.round(v) },
+										})
+									}
+								/>
+							</View>
+							<View style={s.row}>
+								<Text style={[s.label, { width: 64 }]}>Pad Y</Text>
+								<Slider
+									style={{ flex: 1, height: 44 }}
+									accessibilityLabel="Background vertical padding"
+									minimumValue={0}
+									maximumValue={80}
+									step={1}
+									value={bg.paddingY}
+									minimumTrackTintColor={palette.text}
+									maximumTrackTintColor={palette.divider}
+									thumbTintColor={palette.text}
+									onValueChange={(v) =>
+										edit({
+											...type,
+											background: { ...bg, paddingY: Math.round(v) },
+										})
+									}
+								/>
+							</View>
+							<View style={s.row}>
+								<Text style={[s.label, { width: 64 }]}>Radius</Text>
+								<Slider
+									style={{ flex: 1, height: 44 }}
+									accessibilityLabel="Background corner radius"
+									minimumValue={0}
+									maximumValue={64}
+									step={1}
+									value={bg.radius}
+									minimumTrackTintColor={palette.text}
+									maximumTrackTintColor={palette.divider}
+									thumbTintColor={palette.text}
+									onValueChange={(v) =>
+										edit({
+											...type,
+											background: { ...bg, radius: Math.round(v) },
+										})
+									}
+								/>
+							</View>
+						</>
+					)}
+				</View>
+			)}
+
+			{tab === "Shadow" && (
+				<View style={{ gap: space[2] }}>
+					<ScrollView
+						horizontal
+						showsHorizontalScrollIndicator={false}
+						contentContainerStyle={{ gap: space[2] }}
+					>
+						<Button
+							compact
+							label={sh ? "Shadow on" : "Enable"}
+							selected={!!sh}
+							onPress={() =>
+								edit({
+									...type,
+									shadow: sh
+										? undefined
+										: {
+												color: "#000000",
+												opacity: 0.65,
+												offsetX: 0,
+												offsetY: 4,
+												blur: 10,
+											},
+								})
+							}
+						/>
+						<Button
+							compact
+							label="Soft"
+							onPress={() =>
+								edit({
+									...type,
+									shadow: {
+										color: sh?.color ?? "#000000",
+										opacity: 0.6,
+										offsetX: 0,
+										offsetY: 4,
+										blur: 14,
+									},
+								})
+							}
+						/>
+						<Button
+							compact
+							label="Hard"
+							onPress={() =>
+								edit({
+									...type,
+									shadow: {
+										color: sh?.color ?? "#000000",
+										opacity: 0.88,
+										offsetX: 3,
+										offsetY: 4,
+										blur: 0,
+									},
+								})
+							}
+						/>
+						<Button
+							compact
+							label="Reset"
+							disabled={!sh}
+							onPress={() => edit({ ...type, shadow: undefined })}
+						/>
+					</ScrollView>
+					{sh && (
+						<>
+							<ColorBar
+								value={sh.color}
+								recents={recentColors}
+								onChange={(hex) =>
+									edit({ ...type, shadow: { ...sh, color: hex } })
+								}
+							/>
+							<View style={s.row}>
+								<Text style={[s.label, { width: 64 }]}>Opacity</Text>
+								<Slider
+									style={{ flex: 1, height: 44 }}
+									accessibilityLabel="Shadow opacity"
+									minimumValue={0}
+									maximumValue={1}
+									step={0.02}
+									value={sh.opacity}
+									minimumTrackTintColor={palette.text}
+									maximumTrackTintColor={palette.divider}
+									thumbTintColor={palette.text}
+									onValueChange={(v) =>
+										edit({ ...type, shadow: { ...sh, opacity: v } })
+									}
+								/>
+							</View>
+							<View style={s.row}>
+								<Text style={[s.label, { width: 64 }]}>Blur</Text>
+								<Slider
+									style={{ flex: 1, height: 44 }}
+									accessibilityLabel="Shadow blur"
+									minimumValue={0}
+									maximumValue={48}
+									step={1}
+									value={sh.blur}
+									minimumTrackTintColor={palette.text}
+									maximumTrackTintColor={palette.divider}
+									thumbTintColor={palette.text}
+									onValueChange={(v) =>
+										edit({ ...type, shadow: { ...sh, blur: Math.round(v) } })
+									}
+								/>
+							</View>
+							<View style={s.row}>
+								<Text style={[s.label, { width: 64 }]}>Offset X</Text>
+								<Slider
+									style={{ flex: 1, height: 44 }}
+									accessibilityLabel="Shadow horizontal offset"
+									minimumValue={-40}
+									maximumValue={40}
+									step={1}
+									value={sh.offsetX}
+									minimumTrackTintColor={palette.text}
+									maximumTrackTintColor={palette.divider}
+									thumbTintColor={palette.text}
+									onValueChange={(v) =>
+										edit({
+											...type,
+											shadow: { ...sh, offsetX: Math.round(v) },
+										})
+									}
+								/>
+							</View>
+							<View style={s.row}>
+								<Text style={[s.label, { width: 64 }]}>Offset Y</Text>
+								<Slider
+									style={{ flex: 1, height: 44 }}
+									accessibilityLabel="Shadow vertical offset"
+									minimumValue={-40}
+									maximumValue={40}
+									step={1}
+									value={sh.offsetY}
+									minimumTrackTintColor={palette.text}
+									maximumTrackTintColor={palette.divider}
+									thumbTintColor={palette.text}
+									onValueChange={(v) =>
+										edit({
+											...type,
+											shadow: { ...sh, offsetY: Math.round(v) },
+										})
+									}
+								/>
+							</View>
+						</>
+					)}
+				</View>
+			)}
+
+			{tab === "Stroke" && (
+				<View style={{ gap: space[2] }}>
+					<Button
+						compact
+						label={st ? "Stroke on" : "Enable stroke"}
+						selected={!!st}
 						onPress={() =>
-							edit({ ...type, font, tracking: 0, lineHeight: 1.18 })
+							edit({
+								...type,
+								stroke: st
+									? undefined
+									: { color: "#0a0a0a", width: 4, opacity: 1 },
+							})
 						}
 					/>
-				))}
-			</ScrollView>
-			<Field
-				accessibilityLabel="Selected text"
-				value={input}
-				multiline
-				maxLength={180}
-				onChangeText={(text) => {
-					setInput(text);
-					edit(type, text);
-				}}
-			/>
-			{!!error && (
-				<Text style={[s.note, { color: palette.danger }]}>{error}</Text>
+					{st && (
+						<>
+							<ColorBar
+								value={st.color}
+								recents={recentColors}
+								onChange={(hex) =>
+									edit({ ...type, stroke: { ...st, color: hex } })
+								}
+							/>
+							<View style={s.row}>
+								<Text style={[s.label, { width: 64 }]}>Width</Text>
+								<Slider
+									style={{ flex: 1, height: 44 }}
+									accessibilityLabel="Stroke thickness"
+									minimumValue={0}
+									maximumValue={24}
+									step={0.5}
+									value={st.width}
+									minimumTrackTintColor={palette.text}
+									maximumTrackTintColor={palette.divider}
+									thumbTintColor={palette.text}
+									onValueChange={(v) =>
+										edit({ ...type, stroke: { ...st, width: v } })
+									}
+								/>
+							</View>
+							<View style={s.row}>
+								<Text style={[s.label, { width: 64 }]}>Opacity</Text>
+								<Slider
+									style={{ flex: 1, height: 44 }}
+									accessibilityLabel="Stroke opacity"
+									minimumValue={0}
+									maximumValue={1}
+									step={0.02}
+									value={st.opacity}
+									minimumTrackTintColor={palette.text}
+									maximumTrackTintColor={palette.divider}
+									thumbTintColor={palette.text}
+									onValueChange={(v) =>
+										edit({ ...type, stroke: { ...st, opacity: v } })
+									}
+								/>
+							</View>
+						</>
+					)}
+				</View>
 			)}
-			<ScrollView
-				horizontal
-				showsHorizontalScrollIndicator={false}
-				contentContainerStyle={{ gap: space[2] }}
-			>
-				<Button
-					compact
-					label="A−"
-					onPress={() => edit({ ...type, size: Math.max(8, type.size - 4) })}
-				/>
-				<Button
-					compact
-					label="A+"
-					onPress={() => edit({ ...type, size: Math.min(256, type.size + 4) })}
-				/>
-				{(["left", "center", "right"] as const).map((align) => (
-					<Button
-						key={align}
-						compact
-						label={align}
-						selected={type.align === align}
-						onPress={() => edit({ ...type, align })}
+
+			{tab === "Spacing" && (
+				<View style={{ gap: space[2] }}>
+					<View style={s.row}>
+						<Text style={[s.label, { width: 64 }]}>Letters</Text>
+						<Slider
+							style={{ flex: 1, height: 44 }}
+							accessibilityLabel="Character spacing"
+							minimumValue={-8}
+							maximumValue={32}
+							step={0.5}
+							value={type.tracking ?? 0}
+							minimumTrackTintColor={palette.text}
+							maximumTrackTintColor={palette.divider}
+							thumbTintColor={palette.text}
+							onValueChange={(v) => edit({ ...type, tracking: v })}
+						/>
+					</View>
+					<View style={s.row}>
+						<Text style={[s.label, { width: 64 }]}>Lines</Text>
+						<Slider
+							style={{ flex: 1, height: 44 }}
+							accessibilityLabel="Line spacing"
+							minimumValue={0.85}
+							maximumValue={2.4}
+							step={0.02}
+							value={type.lineHeight ?? 1.2}
+							minimumTrackTintColor={palette.text}
+							maximumTrackTintColor={palette.divider}
+							thumbTintColor={palette.text}
+							onValueChange={(v) => edit({ ...type, lineHeight: v })}
+						/>
+					</View>
+				</View>
+			)}
+
+			{tab === "Align" && (
+				<View style={{ gap: space[2] }}>
+					<View style={s.row}>
+						<Button
+							grow
+							compact
+							icon={AlignLeft}
+							label="Left"
+							selected={(type.align ?? "left") === "left"}
+							onPress={() => edit({ ...type, align: "left" })}
+						/>
+						<Button
+							grow
+							compact
+							icon={AlignCenter}
+							label="Center"
+							selected={type.align === "center"}
+							onPress={() => edit({ ...type, align: "center" })}
+						/>
+						<Button
+							grow
+							compact
+							icon={AlignRight}
+							label="Right"
+							selected={type.align === "right"}
+							onPress={() => edit({ ...type, align: "right" })}
+						/>
+					</View>
+					<ScrollView
+						horizontal
+						showsHorizontalScrollIndicator={false}
+						contentContainerStyle={{ gap: space[2] }}
+					>
+						<Button compact label="Edge L" onPress={() => alignCanvas("left")} />
+						<Button compact label="Center H" onPress={() => alignCanvas("centerH")} />
+						<Button compact label="Edge R" onPress={() => alignCanvas("right")} />
+						<Button compact label="Top" onPress={() => alignCanvas("top")} />
+						<Button compact label="Center V" onPress={() => alignCanvas("centerV")} />
+						<Button compact label="Bottom" onPress={() => alignCanvas("bottom")} />
+					</ScrollView>
+				</View>
+			)}
+
+			{tab === "Opacity" && (
+				<View style={s.row}>
+					<Text style={[s.label, { width: 52 }]}>
+						{Math.round((node.opacity ?? 1) * 100)}%
+					</Text>
+					<Slider
+						style={{ flex: 1, height: 48 }}
+						accessibilityLabel="Text opacity"
+						minimumValue={0}
+						maximumValue={1}
+						step={0.02}
+						value={node.opacity ?? 1}
+						minimumTrackTintColor={palette.text}
+						maximumTrackTintColor={palette.divider}
+						thumbTintColor={palette.text}
+						onValueChange={(v) =>
+							change(updateNode(doc, id, (n) => ({ ...n, opacity: v })))
+						}
 					/>
-				))}
-				{swatches.map(([name, color]) => (
-					<Button
-						key={color}
-						compact
-						label={name}
-						swatch={color}
-						selected={layer.color === color}
-						onPress={() => edit(type, input, color)}
-					/>
-				))}
-			</ScrollView>
-			<ScrollView
-				horizontal
-				showsHorizontalScrollIndicator={false}
-				contentContainerStyle={{ gap: space[2] }}
-			>
-				{[-45, -15, -5, 0, 5, 15, 45].map((n) => (
-					<Button
-						key={n}
-						compact
-						label={n + "°"}
-						selected={(node.rotation ?? 0) === n}
-						onPress={() => rotate(n)}
-					/>
-				))}
-			</ScrollView>
+				</View>
+			)}
+
+			{tab === "Transform" && (
+				<View style={{ gap: space[2] }}>
+					<View style={s.row}>
+						<Text style={[s.label, { width: 52 }]}>
+							{Math.round(node.rotation ?? 0)}°
+						</Text>
+						<Slider
+							style={{ flex: 1, height: 44 }}
+							accessibilityLabel="Text rotation"
+							minimumValue={-180}
+							maximumValue={180}
+							step={1}
+							value={node.rotation ?? 0}
+							minimumTrackTintColor={palette.text}
+							maximumTrackTintColor={palette.divider}
+							thumbTintColor={palette.text}
+							onValueChange={(v) =>
+								change(
+									updateNode(doc, id, (n) => ({ ...n, rotation: Math.round(v) })),
+								)
+							}
+						/>
+					</View>
+					<ScrollView
+						horizontal
+						showsHorizontalScrollIndicator={false}
+						contentContainerStyle={{ gap: space[2] }}
+					>
+						<Button compact label="←" onPress={() => nudge(-8, 0)} />
+						<Button compact label="→" onPress={() => nudge(8, 0)} />
+						<Button compact label="↑" onPress={() => nudge(0, -8)} />
+						<Button compact label="↓" onPress={() => nudge(0, 8)} />
+						<Button
+							compact
+							label="Reset 0°"
+							onPress={() =>
+								change(updateNode(doc, id, (n) => ({ ...n, rotation: 0 })))
+							}
+						/>
+						<Button
+							compact
+							label="Center"
+							onPress={() => {
+								alignCanvas("centerH");
+								alignCanvas("centerV");
+							}}
+						/>
+					</ScrollView>
+				</View>
+			)}
+
 			<View style={s.row}>
-				<Button grow label="Cancel" onPress={cancel} />
+				<Button grow compact label="Cancel" onPress={cancel} />
 				<Button
 					grow
+					compact
 					kind="primary"
 					disabled={!!error}
-					label="Apply"
+					label="Done"
 					onPress={save}
 				/>
 			</View>
@@ -430,80 +1174,108 @@ export function Lettering({
 	);
 }
 
-const { default: Slider } =
-	require("@react-native-community/slider") as typeof import("@react-native-community/slider");
-const swatches = [
-	["Snow", "#fffdf6"],
-	["Ink", "#101820"],
-	["Jade", "#046453"],
-	["Mint", "#88edbf"],
-	["Coral", "#fc7356"],
-	["Sun", "#ffda58"],
-	["Cobalt", "#284bac"],
-	["Lilac", "#cbbeff"],
-] as const;
+const shapeOptions: readonly [ShapeKind, string][] = [
+	["rounded", "Rounded"],
+	["rect", "Rect"],
+	["ellipse", "Circle"],
+	["triangle", "Triangle"],
+	["line", "Line"],
+	["arrow", "Arrow"],
+];
 
 export function Shapes({
 	doc,
 	id,
+	recentColors,
+	onUseColor,
 	select,
 	change,
 	save,
 	cancel,
 	uuid,
-}: Props & {
+}: {
+	doc: Project;
+	id: string;
+	recentColors: string[];
+	onUseColor: (hex: string) => void;
 	select: (id: string) => void;
+	change: (p: Project) => void;
 	save: () => void;
 	cancel: () => void;
 	uuid: () => string;
 }) {
-	const canvas = doc.canvas,
-		scene = doc.scene,
-		page = scene?.pages[0];
-	if (!canvas || !scene || !page)
-		return <Text style={s.note}>Apply a layout first.</Text>;
-	const shapes = scene.nodes.filter(
-		(n) => n.paint.kind === "rect" && !n.hidden && page.children.includes(n.id),
+	const [sub, setSub] = useState<"fill" | "border" | "shadow" | "size">("fill");
+	const scene = doc.scene;
+	const page = scene?.pages[0];
+	const canvas = doc.canvas;
+	const shapes = (scene?.nodes ?? []).filter(
+		(n) =>
+			(n.paint.kind === "rect" ||
+				n.paint.kind === "rounded" ||
+				n.paint.kind === "ellipse" ||
+				n.paint.kind === "triangle" ||
+				n.paint.kind === "line" ||
+				n.paint.kind === "arrow") &&
+			!n.hidden &&
+			page?.children.includes(n.id),
 	);
 	const node = shapes.find((n) => n.id === id);
-	function add() {
-		if (!canvas || !scene || !page || page.children.length >= 128) return;
-		const n: SceneNode = {
-			id: uuid(),
-			x: Math.round(canvas.width * 0.25),
-			y: Math.round(canvas.height * 0.4),
-			width: Math.round(canvas.width * 0.5),
-			height: Math.round(canvas.height * 0.2),
-			paint: { kind: "rect", color: "#fffdf6" },
-		};
-		change({
-			...doc,
-			scene: {
-				...scene,
-				nodes: [...scene.nodes, n],
-				pages: scene.pages.map((p) =>
-					p === page ? { ...p, children: [...p.children, n.id] } : p,
-				),
-			},
-		});
-		select(n.id);
+
+	function createShape(kind: ShapeKind) {
+		const { doc: next, id: newId } = addShapeLayer(doc, uuid, kind);
+		change(next);
+		select(newId);
 	}
-	function resize(key: "width" | "height" | "opacity", v: number) {
-		if (!node || !canvas) return;
-		const next = { ...node, [key]: key === "opacity" ? v : Math.round(v) };
-		const b = transform(next);
-		if (b.width > canvas.width || b.height > canvas.height) return;
-		const { x, y } = place(
-			next,
-			canvas.width,
-			canvas.height,
-			0,
-			(node.width - next.width) / 2,
-			(node.height - next.height) / 2,
-			0,
+
+	function patchShape(
+		fn: (
+			paint: Extract<
+				SceneNode["paint"],
+				{ kind: ShapeKind }
+			>,
+		) => Extract<SceneNode["paint"], { kind: ShapeKind }>,
+	) {
+		if (!node) return;
+		change(
+			updateNode(doc, node.id, (n) => {
+				if (
+					n.paint.kind === "group" ||
+					n.paint.kind === "layer" ||
+					n.paint.kind === "svg" ||
+					n.paint.kind === "texture"
+				)
+					return n;
+				return { ...n, paint: fn(n.paint) };
+			}),
 		);
-		change(update(doc, { ...next, x, y }));
 	}
+
+	function resize(key: "width" | "height" | "opacity" | "rotation", v: number) {
+		if (!node || !canvas) return;
+		const next: SceneNode = {
+			...node,
+			[key]: key === "opacity" ? v : Math.round(v),
+		};
+		const b = transform(next);
+		if (key === "width" || key === "height") {
+			if (b.width > canvas.width * 1.5 || b.height > canvas.height * 1.5) return;
+			next.x = Math.round(node.x + (node.width - next.width) / 2);
+			next.y = Math.round(node.y + (node.height - next.height) / 2);
+		}
+		change(updateNode(doc, node.id, () => next));
+	}
+
+	const shapePaint =
+		node &&
+		(node.paint.kind === "rect" ||
+			node.paint.kind === "rounded" ||
+			node.paint.kind === "ellipse" ||
+			node.paint.kind === "triangle" ||
+			node.paint.kind === "line" ||
+			node.paint.kind === "arrow")
+			? node.paint
+			: undefined;
+
 	return (
 		<View style={{ gap: space[2] }}>
 			<ScrollView
@@ -511,89 +1283,227 @@ export function Shapes({
 				showsHorizontalScrollIndicator={false}
 				contentContainerStyle={{ gap: space[2] }}
 			>
-				<Button
-					compact
-					label="+ Rectangle"
-					disabled={page.children.length >= 128}
-					onPress={add}
-				/>
-				{shapes.map((n, i) => (
+				{shapeOptions.map(([kind, label]) => (
 					<Button
-						key={n.id}
+						key={kind}
 						compact
-						selected={n === node}
-						label={
-							n.width === canvas.width && n.height === canvas.height
-								? "Backdrop " + (i + 1)
-								: "Shape " + (i + 1)
-						}
-						onPress={() => select(n.id)}
+						icon={Plus}
+						label={label}
+						onPress={() => createShape(kind)}
 					/>
 				))}
 			</ScrollView>
-			{node && node.paint.kind === "rect" && (
+
+			{node && shapePaint && canvas && (
 				<>
 					<ScrollView
 						horizontal
 						showsHorizontalScrollIndicator={false}
-						contentContainerStyle={{ gap: space[2] }}
+						contentContainerStyle={{ gap: space[1] }}
 					>
-						{swatches.map(([name, color]) => (
+						{(
+							[
+								["fill", "Fill"],
+								["border", "Border"],
+								["shadow", "Shadow"],
+								["size", "Size"],
+							] as const
+						).map(([key, label]) => (
 							<Button
-								key={name}
+								key={key}
 								compact
-								label={name}
-								swatch={color}
-								selected={
-									node.paint.kind === "rect" && node.paint.color === color
-								}
-								onPress={() =>
-									change(
-										update(doc, { ...node, paint: { kind: "rect", color } }),
-									)
-								}
+								kind={sub === key ? "plain" : "quiet"}
+								selected={sub === key}
+								label={label}
+								onPress={() => setSub(key)}
 							/>
 						))}
 					</ScrollView>
-					{(["width", "height", "opacity"] as const).map((k) => (
-						<View key={k} style={s.row}>
-							<Text style={[s.label, { width: 68 }]}>{k}</Text>
-							<Slider
-								accessibilityLabel={"Shape " + k}
-								style={{ flex: 1, height: 48 }}
-								minimumTrackTintColor={palette.text}
-								maximumTrackTintColor={palette.divider}
-								thumbTintColor={palette.text}
-								minimumValue={k === "opacity" ? 0 : 1}
-								maximumValue={k === "opacity" ? 1 : canvas[k]}
-								value={node[k] ?? 1}
-								onValueChange={(v) => resize(k, v)}
+
+					{sub === "fill" && (
+						<View style={{ gap: space[2] }}>
+							<View style={s.row}>
+								<Button
+									compact
+									label={
+										(shapePaint.fillOpacity ?? 1) === 0
+											? "Transparent fill"
+											: "Make transparent"
+									}
+									selected={(shapePaint.fillOpacity ?? 1) === 0}
+									onPress={() =>
+										patchShape((p) => ({
+											...p,
+											fillOpacity: (p.fillOpacity ?? 1) === 0 ? 1 : 0,
+											strokeColor:
+												(p.fillOpacity ?? 1) === 0
+													? p.strokeColor
+													: p.strokeColor ?? p.color,
+											strokeWidth:
+												(p.fillOpacity ?? 1) === 0
+													? p.strokeWidth
+													: p.strokeWidth || 6,
+										}))
+									}
+								/>
+							</View>
+							<ColorBar
+								value={shapePaint.color}
+								recents={recentColors}
+								onChange={(hex) => {
+									onUseColor(hex);
+									patchShape((p) => ({ ...p, color: hex }));
+								}}
 							/>
+							<View style={s.row}>
+								<Text style={[s.label, { width: 64 }]}>Opacity</Text>
+								<Slider
+									style={{ flex: 1, height: 44 }}
+									accessibilityLabel="Shape opacity"
+									minimumValue={0}
+									maximumValue={1}
+									step={0.02}
+									value={node.opacity ?? 1}
+									minimumTrackTintColor={palette.text}
+									maximumTrackTintColor={palette.divider}
+									thumbTintColor={palette.text}
+									onValueChange={(v) => resize("opacity", v)}
+								/>
+							</View>
 						</View>
-					))}
-					<Button
-						label="Remove shape"
-						kind="danger"
-						onPress={() => {
-							change({
-								...doc,
-								scene: {
-									...scene,
-									nodes: scene.nodes.filter((n) => n !== node),
-									pages: scene.pages.map((p) => ({
+					)}
+
+					{sub === "border" && (
+						<View style={{ gap: space[2] }}>
+							<ColorBar
+								value={shapePaint.strokeColor ?? "#ffffff"}
+								recents={recentColors}
+								onChange={(hex) => {
+									onUseColor(hex);
+									patchShape((p) => ({
 										...p,
-										children: p.children.filter((child) => child !== id),
-									})),
-								},
-							});
-							select("");
-						}}
-					/>
+										strokeColor: hex,
+										strokeWidth: p.strokeWidth || 6,
+									}));
+								}}
+							/>
+							<View style={s.row}>
+								<Text style={[s.label, { width: 64 }]}>Border</Text>
+								<Slider
+									style={{ flex: 1, height: 44 }}
+									accessibilityLabel="Border thickness"
+									minimumValue={0}
+									maximumValue={40}
+									step={1}
+									value={shapePaint.strokeWidth ?? 0}
+									minimumTrackTintColor={palette.text}
+									maximumTrackTintColor={palette.divider}
+									thumbTintColor={palette.text}
+									onValueChange={(v) =>
+										patchShape((p) => ({
+											...p,
+											strokeWidth: Math.round(v),
+											strokeColor: p.strokeColor ?? "#ffffff",
+										}))
+									}
+								/>
+							</View>
+							{(shapePaint.kind === "rect" || shapePaint.kind === "rounded") && (
+								<View style={s.row}>
+									<Text style={[s.label, { width: 64 }]}>Radius</Text>
+									<Slider
+										style={{ flex: 1, height: 44 }}
+										accessibilityLabel="Corner radius"
+										minimumValue={0}
+										maximumValue={Math.round(Math.min(node.width, node.height) / 2)}
+										step={1}
+										value={shapePaint.radius ?? 0}
+										minimumTrackTintColor={palette.text}
+										maximumTrackTintColor={palette.divider}
+										thumbTintColor={palette.text}
+										onValueChange={(v) =>
+											patchShape((p) => ({ ...p, radius: Math.round(v) }))
+										}
+									/>
+								</View>
+							)}
+						</View>
+					)}
+
+					{sub === "shadow" && (
+						<View style={{ gap: space[2] }}>
+							<Button
+								compact
+								label={shapePaint.shadow ? "Shadow on" : "Enable shadow"}
+								selected={!!shapePaint.shadow}
+								onPress={() =>
+									patchShape((p) => ({
+										...p,
+										shadow: p.shadow
+											? undefined
+											: {
+													color: "#000000",
+													opacity: 0.45,
+													offsetX: 0,
+													offsetY: 8,
+													blur: 18,
+												},
+									}))
+								}
+							/>
+							{shapePaint.shadow && (
+								<View style={s.row}>
+									<Text style={[s.label, { width: 64 }]}>Blur</Text>
+									<Slider
+										style={{ flex: 1, height: 44 }}
+										accessibilityLabel="Shape shadow blur"
+										minimumValue={0}
+										maximumValue={64}
+										step={1}
+										value={shapePaint.shadow.blur}
+										minimumTrackTintColor={palette.text}
+										maximumTrackTintColor={palette.divider}
+										thumbTintColor={palette.text}
+										onValueChange={(v) =>
+											patchShape((p) => ({
+												...p,
+												shadow: p.shadow
+													? { ...p.shadow, blur: Math.round(v) }
+													: undefined,
+											}))
+										}
+									/>
+								</View>
+							)}
+						</View>
+					)}
+
+					{sub === "size" && (
+						<View style={{ gap: space[1] }}>
+							{(["width", "height", "rotation"] as const).map((k) => (
+								<View key={k} style={s.row}>
+									<Text style={[s.label, { width: 68 }]}>{k}</Text>
+									<Slider
+										accessibilityLabel={`Shape ${k}`}
+										style={{ flex: 1, height: 44 }}
+										minimumTrackTintColor={palette.text}
+										maximumTrackTintColor={palette.divider}
+										thumbTintColor={palette.text}
+										minimumValue={k === "rotation" ? -180 : 16}
+										maximumValue={k === "rotation" ? 180 : canvas[k]}
+										value={node[k] ?? 0}
+										onValueChange={(v) => resize(k, v)}
+									/>
+								</View>
+							))}
+						</View>
+					)}
 				</>
 			)}
+
 			<View style={s.row}>
-				<Button grow label="Cancel" onPress={cancel} />
-				<Button grow kind="primary" label="Apply" onPress={save} />
+				<Button grow compact label="Cancel" onPress={cancel} />
+				<Button grow compact kind="primary" label="Done" onPress={save} />
 			</View>
 		</View>
 	);

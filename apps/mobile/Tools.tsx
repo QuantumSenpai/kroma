@@ -8,8 +8,14 @@ import {
 import { ScrollView, Text, View } from "react-native";
 const { default: Slider } =
 	require("@react-native-community/slider") as typeof import("@react-native-community/slider");
-import { FlipHorizontal2, RotateCcw, RotateCw } from "lucide-react-native";
+import {
+	FlipHorizontal2,
+	RotateCcw,
+	RotateCw,
+	Wand2,
+} from "lucide-react-native";
 import type { PhotoRecipe } from "../../packages/contracts/photo.ts";
+import { autoEnhanceRecipe, resetEnhanceRecipe } from "./draftLifecycle.ts";
 import { Button, haptic, palette, space, styles as s } from "./ui.tsx";
 
 const adjustControls = [
@@ -22,10 +28,18 @@ const adjustControls = [
 	"Vibrance",
 ] as const;
 const effectControls = ["Grain", "Vignette"] as const;
+const enhanceControls = [
+	"Sharpen",
+	"Texture",
+	"Clarity",
+	"Denoise",
+	"Contrast",
+] as const;
 
 type AdjustKey = (typeof adjustControls)[number];
 type EffectKey = (typeof effectControls)[number];
-type ControlKey = AdjustKey | EffectKey;
+type EnhanceKey = (typeof enhanceControls)[number];
+type ControlKey = AdjustKey | EffectKey | EnhanceKey;
 type Readout = (n?: number) => void;
 
 const Value = memo(function Value({
@@ -74,10 +88,22 @@ function readValue(recipe: PhotoRecipe, key: ControlKey): number {
 			return recipe.detail?.grain ?? 0;
 		case "Vignette":
 			return recipe.detail?.vignette ?? 0;
+		case "Sharpen":
+			return recipe.detail?.sharpen ?? 0;
+		case "Texture":
+			return recipe.detail?.texture ?? 0;
+		case "Clarity":
+			return recipe.detail?.clarity ?? 0;
+		case "Denoise":
+			return recipe.detail?.denoise ?? 0;
 	}
 }
 
-function writeValue(recipe: PhotoRecipe, key: ControlKey, raw: number): PhotoRecipe {
+function writeValue(
+	recipe: PhotoRecipe,
+	key: ControlKey,
+	raw: number,
+): PhotoRecipe {
 	const v = Math.round(raw * 100) / 100;
 	switch (key) {
 		case "Exposure":
@@ -98,12 +124,20 @@ function writeValue(recipe: PhotoRecipe, key: ControlKey, raw: number): PhotoRec
 			return { ...recipe, detail: { ...recipe.detail, grain: v } };
 		case "Vignette":
 			return { ...recipe, detail: { ...recipe.detail, vignette: v } };
+		case "Sharpen":
+			return { ...recipe, detail: { ...recipe.detail, sharpen: v } };
+		case "Texture":
+			return { ...recipe, detail: { ...recipe.detail, texture: v } };
+		case "Clarity":
+			return { ...recipe, detail: { ...recipe.detail, clarity: v } };
+		case "Denoise":
+			return { ...recipe, detail: { ...recipe.detail, denoise: v } };
 	}
 }
 
 function bounds(key: ControlKey): [number, number] {
 	if (key === "Exposure") return [-3, 3];
-	if (key === "Grain") return [0, 1];
+	if (key === "Grain" || key === "Sharpen" || key === "Denoise") return [0, 1];
 	return [-1, 1];
 }
 
@@ -221,12 +255,93 @@ export const Effects = memo(function Effects({
 	);
 });
 
+export { autoEnhanceRecipe, resetEnhanceRecipe };
+
+export const Enhance = memo(function Enhance({
+	preview,
+	recipe,
+	apply,
+}: {
+	recipe: PhotoRecipe;
+	preview: (next?: PhotoRecipe) => void;
+	apply: (next: PhotoRecipe) => void;
+}) {
+	const [strength, setStrength] = useState(0.65);
+	const hasEnhance =
+		(recipe.detail?.sharpen ?? 0) !== 0 ||
+		(recipe.detail?.texture ?? 0) !== 0 ||
+		(recipe.detail?.clarity ?? 0) !== 0 ||
+		(recipe.detail?.denoise ?? 0) !== 0;
+
+	return (
+		<View style={{ gap: space[2] }}>
+			<View style={s.row}>
+				<Button
+					grow
+					compact
+					icon={Wand2}
+					label="Auto enhance"
+					kind={hasEnhance ? "plain" : "primary"}
+					onPress={() => {
+						haptic("confirm");
+						apply(autoEnhanceRecipe(recipe, strength));
+					}}
+				/>
+				<Button
+					compact
+					icon={RotateCcw}
+					label="Reset"
+					disabled={!hasEnhance}
+					onPress={() => {
+						haptic("select");
+						apply(resetEnhanceRecipe(recipe));
+					}}
+				/>
+			</View>
+			<View style={s.row}>
+				<Text style={[s.label, { width: 68 }]}>Strength</Text>
+				<Slider
+					style={{ flex: 1, height: 42 }}
+					accessibilityLabel="Auto enhance strength"
+					value={strength}
+					minimumValue={0.2}
+					maximumValue={1}
+					step={0.05}
+					onValueChange={(v) => {
+						const rounded = Math.round(v * 100) / 100;
+						setStrength(rounded);
+						preview(autoEnhanceRecipe(recipe, rounded));
+					}}
+					onSlidingComplete={(v) => {
+						const rounded = Math.round(v * 100) / 100;
+						setStrength(rounded);
+						apply(autoEnhanceRecipe(recipe, rounded));
+					}}
+					thumbTintColor={palette.text}
+					minimumTrackTintColor={palette.text}
+					maximumTrackTintColor={palette.divider}
+				/>
+				<Text style={[s.label, { width: 42, textAlign: "right" }]}>
+					{Math.round(strength * 100)}%
+				</Text>
+			</View>
+			<SliderPanel
+				items={enhanceControls}
+				recipe={recipe}
+				preview={preview}
+				apply={apply}
+			/>
+		</View>
+	);
+});
+
 const ratios = [
 	["Original", undefined],
 	["1:1", 1],
 	["4:5", 0.8],
 	["9:16", 9 / 16],
 	["16:9", 16 / 9],
+	["3:2", 3 / 2],
 ] as const;
 
 export const Crop = memo(function Crop({

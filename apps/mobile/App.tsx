@@ -1,7 +1,12 @@
+import { Geist_300Light } from "@expo-google-fonts/geist/300Light/index.js";
 import { Geist_400Regular } from "@expo-google-fonts/geist/400Regular/index.js";
+import { Geist_500Medium } from "@expo-google-fonts/geist/500Medium/index.js";
 import { Geist_600SemiBold } from "@expo-google-fonts/geist/600SemiBold/index.js";
+import { Geist_900Black } from "@expo-google-fonts/geist/900Black/index.js";
 import { GeistPixel_400Regular } from "@expo-google-fonts/geist-pixel/400Regular/index.js";
 import { IBMPlexMono_400Regular } from "@expo-google-fonts/ibm-plex-mono/400Regular/index.js";
+import { IBMPlexMono_700Bold } from "@expo-google-fonts/ibm-plex-mono/700Bold/index.js";
+import { InstrumentSerif_400Regular } from "@expo-google-fonts/instrument-serif/400Regular/index.js";
 import { InstrumentSerif_400Regular_Italic } from "@expo-google-fonts/instrument-serif/400Regular_Italic/index.js";
 import { useFonts } from "expo-font";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -15,6 +20,7 @@ import { engine } from "./native.ts";
 import { Studio } from "./Studio.tsx";
 import { mobile } from "./storage.ts";
 import {
+	AnimatedMark,
 	Button,
 	Mark,
 	motion,
@@ -92,10 +98,15 @@ async function openAccountSession(
 export default function App() {
 	const [fontsReady, fontError] = useFonts({
 		Geist: Geist_400Regular,
+		GeistLight: Geist_300Light,
+		GeistMedium: Geist_500Medium,
 		Bold: Geist_600SemiBold,
+		GeistBlack: Geist_900Black,
 		Pixel: GeistPixel_400Regular,
 		Mono: IBMPlexMono_400Regular,
+		MonoBold: IBMPlexMono_700Bold,
 		Serif: InstrumentSerif_400Regular_Italic,
+		SerifRegular: InstrumentSerif_400Regular,
 	});
 	const reduced = useReducedMotion();
 	const [session, setSession] = useState<Session>();
@@ -124,10 +135,10 @@ export default function App() {
 		bootLocal();
 	}, [bootLocal]);
 
-	// Brief 380ms brand mark reveal that never blocks an already-ready gallery longer than needed.
+	// 540ms aperture-K reveal runs concurrently with workspace boot and never replays on resume.
 	useEffect(() => {
 		if (introDone) return;
-		const t = setTimeout(() => setIntroDone(true), reduced ? 0 : 380);
+		const t = setTimeout(() => setIntroDone(true), reduced ? 0 : 540);
 		return () => clearTimeout(t);
 	}, [reduced, introDone]);
 
@@ -204,7 +215,7 @@ export default function App() {
 								justifyContent: "center",
 							}}
 						>
-							<Mark size={72} />
+							<AnimatedMark size={76} />
 						</Animated.View>
 					)}
 				</SafeAreaView>
