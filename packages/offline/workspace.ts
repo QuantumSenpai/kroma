@@ -397,19 +397,22 @@ export function settings(
 	type: "profile" | "preferences",
 	value?: unknown,
 ) {
-	return s.run(async (tx) => {
-		const schema =
-			type === "profile" ? documents.profiles : documents.user_preferences;
-		if (value !== undefined) {
-			const old = await read(tx, type);
-			check(
-				old === undefined || schema.safeParse(old).success,
-				"unsupported_document",
-			);
-			await tx.put(type, encode(schema.parse(value)));
-		}
-		return schema.parse(await read(tx, type));
-	});
+	return s.run((tx) => settingsInTransaction(tx, type, value));
+}
+
+export async function settingsInTransaction(
+	tx: Tx,
+	type: "profile" | "preferences",
+	value?: unknown,
+) {
+	const schema =
+		type === "profile" ? documents.profiles : documents.user_preferences;
+	const old = await read(tx, type);
+	if (value === undefined) return schema.parse(old);
+	check(old === undefined || schema.safeParse(old).success, "unsupported_document");
+	const parsed = schema.parse(value);
+	await tx.put(type, encode(parsed));
+	return parsed;
 }
 export async function library(
 	s: Session,

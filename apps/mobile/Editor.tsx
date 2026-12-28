@@ -191,12 +191,12 @@ export function Editor({
 	const surface = useRef<((p?: PhotoRecipe) => void) | null>(null);
 	const flushDraft = useRef<(() => PhotoRecipe | undefined) | null>(null);
 	const resetZoom = useRef<(() => void) | null>(null);
-	const exportGuard = useRef(false);
+	const actionGuard = useRef(false);
 
 	const showToast = useCallback((label: string, undoable = false) => {
 		if (toastTimer.current) clearTimeout(toastTimer.current);
 		setToast({ label, undoable });
-		toastTimer.current = setTimeout(() => setToast(undefined), 4800);
+		toastTimer.current = setTimeout(() => setToast(undefined), undoable ? 4800 : 1800);
 	}, []);
 
 	useEffect(() => {
@@ -263,7 +263,8 @@ export function Editor({
 
 	const run = useCallback(
 		async (task: () => Promise<State | void>) => {
-			if (busy) return;
+			if (actionGuard.current) return;
+			actionGuard.current = true;
 			setBusy(true);
 			try {
 				const result = await task();
@@ -280,21 +281,23 @@ export function Editor({
 				);
 			} finally {
 				preview(undefined);
+				actionGuard.current = false;
 				setBusy(false);
 			}
 		},
-		[busy, change, preview, tool],
+		[change, preview, tool],
 	);
 
 	const commitDoc = useCallback(
-		(nextDoc: Project, nextTool?: EditorTool) => {
+		(nextDoc: Project, nextTool?: EditorTool, confirmation?: string) => {
 			run(async () => {
 				const next = await projects.update(id, revision, nextDoc);
 				if (nextTool) select(nextTool);
+				if (confirmation) showToast(confirmation);
 				return next;
 			});
 		},
-		[run, projects, id, revision],
+		[run, projects, id, revision, showToast],
 	);
 
 	const switchTo = useCallback(
@@ -431,8 +434,8 @@ export function Editor({
 	// Authoritative immediate export: flushes active animation-frame drafts, validates and
 	// atomically commits unambiguous valid changes as one undoable revision before exporting.
 	const openExport = useCallback(async () => {
-		if (busy || exportGuard.current) return;
-		exportGuard.current = true;
+		if (busy || actionGuard.current) return;
+		actionGuard.current = true;
 		setBefore(false);
 		setLayersOpen(false);
 		setProjectSheet(false);
@@ -467,7 +470,7 @@ export function Editor({
 			);
 		} finally {
 			setBusy(false);
-			exportGuard.current = false;
+			actionGuard.current = false;
 		}
 	}, [busy, doc, proposal, slot, photos.length, preview, item, projects, id, revision, change]);
 
@@ -627,6 +630,7 @@ export function Editor({
 			<View style={s.page}>
 				<Header name="History" back={back} />
 				<ScrollView
+					keyboardShouldPersistTaps="handled"
 					contentContainerStyle={{ gap: space[3], paddingVertical: space[4] }}
 				>
 					<Text style={s.note}>
@@ -790,6 +794,7 @@ export function Editor({
 							onPress={back}
 						/>
 						<ScrollView
+							keyboardShouldPersistTaps="handled"
 							horizontal
 							showsHorizontalScrollIndicator={false}
 							contentContainerStyle={{
@@ -1060,7 +1065,7 @@ export function Editor({
 								paddingVertical: space[2],
 							}}
 						>
-							<Text style={s.body}>{toast.label}</Text>
+							<Text accessibilityLiveRegion="polite" style={s.body}>{toast.label}</Text>
 							{toast.undoable && canUndo && (
 								<Button
 									compact
@@ -1205,6 +1210,7 @@ export function Editor({
 											tool === "Looks" ||
 											tool === "Enhance") && (
 											<ScrollView
+												keyboardShouldPersistTaps="handled"
 												horizontal
 												showsHorizontalScrollIndicator={false}
 												contentContainerStyle={{ gap: space[2] }}
@@ -1331,12 +1337,11 @@ export function Editor({
 											expand={expand}
 											looks={tool === "Looks"}
 											cancel={() => switchTo("Adjust")}
-											apply={(next) => {
-												commitDoc(next);
-												if (tool === "Layouts") {
-													showToast("Template applied · Tap text to edit");
-												}
-											}}
+											apply={(next) =>
+												commitDoc(next, undefined, tool === "Layouts"
+													? "Template applied · Tap text to edit"
+													: "Look applied")
+											}
 										/>
 									)}
 
@@ -1355,7 +1360,7 @@ export function Editor({
 											onToggleFavFont={onToggleFavFont}
 											change={show}
 											select={setSelectedId}
-											save={() => commitDoc(page)}
+											save={() => commitDoc(page, undefined, "Text saved")}
 											cancel={() => {
 												show(undefined);
 												select("Adjust");
@@ -1371,7 +1376,7 @@ export function Editor({
 											onUseColor={onUseColor}
 											select={setSelectedId}
 											change={show}
-											save={() => commitDoc(page)}
+											save={() => commitDoc(page, undefined, "Shape saved")}
 											cancel={() => {
 												show(undefined);
 												select("Adjust");
@@ -1482,6 +1487,7 @@ export function Editor({
 							}}
 						>
 							<ScrollView
+								keyboardShouldPersistTaps="handled"
 								horizontal
 								showsHorizontalScrollIndicator={false}
 								contentContainerStyle={{

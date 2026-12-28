@@ -53,3 +53,5 @@ None gate graphics v1. [Graphics specification](architecture/graphics-engine.md)
 07J-R2 local review · 115 tests passed. Android Gradle build, live zoomed gestures, typography and actual enhanced exports remain open. See [review evidence](verification/07j-r2.md).
 
 07J-R2 preview · Internal Android 0.1.8 (9) for an in-place update from verified 0.1.7 (8). Preserve the existing signer and projects. Phone visual and performance review remains open.
+
+07J-R2 feedback · Local checks passed for transactional greeting save and updated guide. [Button feedback](verification/07j-r2.md) still needs Android interaction and timing checks.

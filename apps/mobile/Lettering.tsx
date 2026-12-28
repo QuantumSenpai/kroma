@@ -117,6 +117,7 @@ function ColorBar({
 	return (
 		<View style={{ gap: space[2] }}>
 			<ScrollView
+				keyboardShouldPersistTaps="handled"
 				horizontal
 				showsHorizontalScrollIndicator={false}
 				contentContainerStyle={{ gap: space[2] }}
@@ -359,6 +360,7 @@ export function Lettering({
 		<View style={{ gap: space[2] }}>
 			{/* Top row: Add new text + existing text layers selector */}
 			<ScrollView
+				keyboardShouldPersistTaps="handled"
 				horizontal
 				showsHorizontalScrollIndicator={false}
 				contentContainerStyle={{ gap: space[2] }}
@@ -396,6 +398,7 @@ export function Lettering({
 
 			{/* Contextual 11-tab typography ribbon */}
 			<ScrollView
+				keyboardShouldPersistTaps="handled"
 				horizontal
 				showsHorizontalScrollIndicator={false}
 				contentContainerStyle={{ gap: space[1] }}
@@ -451,6 +454,7 @@ export function Lettering({
 						/>
 					</View>
 					<ScrollView
+						keyboardShouldPersistTaps="handled"
 						horizontal
 						showsHorizontalScrollIndicator={false}
 						contentContainerStyle={{ gap: space[1] }}
@@ -498,6 +502,7 @@ export function Lettering({
 						))}
 					</ScrollView>
 					<FlatList
+						keyboardShouldPersistTaps="handled"
 						horizontal
 						data={filteredFonts}
 						keyExtractor={(item) => fontKey(item.id, item.customFont)}
@@ -604,6 +609,7 @@ export function Lettering({
 						/>
 					</View>
 					<ScrollView
+						keyboardShouldPersistTaps="handled"
 						horizontal
 						showsHorizontalScrollIndicator={false}
 						contentContainerStyle={{ gap: space[2] }}
@@ -795,6 +801,7 @@ export function Lettering({
 			{tab === "Shadow" && (
 				<View style={{ gap: space[2] }}>
 					<ScrollView
+						keyboardShouldPersistTaps="handled"
 						horizontal
 						showsHorizontalScrollIndicator={false}
 						contentContainerStyle={{ gap: space[2] }}
@@ -1072,6 +1079,7 @@ export function Lettering({
 						/>
 					</View>
 					<ScrollView
+						keyboardShouldPersistTaps="handled"
 						horizontal
 						showsHorizontalScrollIndicator={false}
 						contentContainerStyle={{ gap: space[2] }}
@@ -1132,6 +1140,7 @@ export function Lettering({
 						/>
 					</View>
 					<ScrollView
+						keyboardShouldPersistTaps="handled"
 						horizontal
 						showsHorizontalScrollIndicator={false}
 						contentContainerStyle={{ gap: space[2] }}
@@ -1279,6 +1288,7 @@ export function Shapes({
 	return (
 		<View style={{ gap: space[2] }}>
 			<ScrollView
+				keyboardShouldPersistTaps="handled"
 				horizontal
 				showsHorizontalScrollIndicator={false}
 				contentContainerStyle={{ gap: space[2] }}
@@ -1297,6 +1307,7 @@ export function Shapes({
 			{node && shapePaint && canvas && (
 				<>
 					<ScrollView
+						keyboardShouldPersistTaps="handled"
 						horizontal
 						showsHorizontalScrollIndicator={false}
 						contentContainerStyle={{ gap: space[1] }}

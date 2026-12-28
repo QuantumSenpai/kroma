@@ -33,6 +33,14 @@ import {
 } from "./ui.tsx";
 import { Preview } from "./Preview.tsx";
 
+const progress = {
+	save: "Saving…",
+	share: "Sharing…",
+	full: "Preparing story…",
+	card: "Preparing story…",
+	instagram: "Opening Instagram…",
+};
+
 export function ExportScreen({
 	session,
 	item,
@@ -85,7 +93,8 @@ export function ExportScreen({
 	const [presetId, setPresetId] = useState("original");
 	const [customMode, setCustomMode] = useState(false);
 	const [lockAspect, setLockAspect] = useState(true);
-	const [busy, setBusy] = useState(false);
+	const [actionInProgress, setActionInProgress] = useState<keyof typeof progress>();
+	const busy = actionInProgress !== undefined;
 	const [saved, setSaved] = useState(false);
 	const job = useRef<AbortController | null>(null);
 
@@ -131,13 +140,13 @@ export function ExportScreen({
 	}, [busy, story, leave]);
 
 	async function deliver(
-		action: "save" | "share" | "full" | "card" | "instagram",
+		action: keyof typeof progress,
 	) {
 		if (job.current) return;
 		const controller = new AbortController();
 		job.current = controller;
 		const { signal } = controller;
-		setBusy(true);
+		setActionInProgress(action);
 		setSaved(false);
 		try {
 			const building = action === "card" || action === "full";
@@ -234,7 +243,7 @@ export function ExportScreen({
 			);
 		} finally {
 			job.current = null;
-			setBusy(false);
+			setActionInProgress(undefined);
 		}
 	}
 
@@ -359,6 +368,7 @@ export function ExportScreen({
 							</View>
 						)}
 						<ScrollView
+							keyboardShouldPersistTaps="handled"
 							horizontal
 							showsHorizontalScrollIndicator={false}
 							contentContainerStyle={{ gap: space[2] }}
@@ -499,7 +509,7 @@ export function ExportScreen({
 			>
 				<Button
 					grow
-					label={busy ? "Exporting…" : saved ? "Save again" : "Save to Gallery"}
+					label={actionInProgress ? progress[actionInProgress] : saved ? "Saved · Save again" : "Save to Gallery"}
 					disabled={busy}
 					kind="primary"
 					icon={Download}

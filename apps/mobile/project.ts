@@ -6,6 +6,7 @@ import {
 } from "../../packages/offline/projects.ts";
 import {
 	save,
+	settingsInTransaction,
 	type Project,
 	type Session,
 } from "../../packages/offline/workspace.ts";
@@ -34,7 +35,7 @@ export type GreetingPrefs = {
 const defaultGreeting: GreetingPrefs = { hidden: false, message: "" };
 export function greetingPrefs(
 	session: Session,
-	next?: Partial<GreetingPrefs>,
+	next?: Partial<GreetingPrefs> & { displayName?: string },
 ): Promise<GreetingPrefs> {
 	return session.run(async (tx) => {
 		const raw = await read<Partial<GreetingPrefs>>(tx, "studio/greeting");
@@ -51,6 +52,12 @@ export function greetingPrefs(
 					: current.message,
 		};
 		await tx.put("studio/greeting", JSON.stringify(updated));
+		if (next.displayName !== undefined) {
+			await settingsInTransaction(tx, "profile", {
+				schemaVersion: 1,
+				displayName: next.displayName.trim(),
+			});
+		}
 		return updated;
 	});
 }

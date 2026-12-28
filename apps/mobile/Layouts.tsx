@@ -168,6 +168,7 @@ export function Layouts({
 			</View>
 
 			<ScrollView
+				keyboardShouldPersistTaps="handled"
 				horizontal
 				showsHorizontalScrollIndicator={false}
 				contentContainerStyle={{ gap: space[2] }}
@@ -186,6 +187,7 @@ export function Layouts({
 			{tab === "Layouts" && (
 				<>
 					<ScrollView
+						keyboardShouldPersistTaps="handled"
 						horizontal
 						contentContainerStyle={{ gap: space[2] }}
 						showsHorizontalScrollIndicator={false}
@@ -246,6 +248,7 @@ export function Layouts({
 						})}
 					</ScrollView>
 					<ScrollView
+						keyboardShouldPersistTaps="handled"
 						horizontal
 						showsHorizontalScrollIndicator={false}
 						contentContainerStyle={{ gap: space[2] }}
@@ -344,6 +347,7 @@ export function Layouts({
 						</Text>
 					</View>
 					<ScrollView
+						keyboardShouldPersistTaps="handled"
 						horizontal
 						showsHorizontalScrollIndicator={false}
 						contentContainerStyle={{ gap: space[2] }}
@@ -494,6 +498,7 @@ export function PhotoFrames({
 	return (
 		<View style={{ gap: space[2] }}>
 			<ScrollView
+				keyboardShouldPersistTaps="handled"
 				horizontal
 				showsHorizontalScrollIndicator={false}
 				contentContainerStyle={{ gap: space[2] }}

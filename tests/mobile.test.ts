@@ -24,6 +24,7 @@ import { palette } from "../apps/mobile/theme.ts";
 import { cleanup, stage } from "../packages/offline/media.ts";
 import { decodePhoto } from "../packages/offline/photo/decode.ts";
 import { Projects } from "../packages/offline/projects.ts";
+import { settings } from "../packages/offline/workspace.ts";
 import { fixture, png, source } from "./fixture.ts";
 import { chart, chunk, testPng } from "./photo-fixture.ts";
 
@@ -286,13 +287,22 @@ test("personalised gallery greeting adapts to local time, persists preferences a
 		timeGreeting("Kyzenn", { hidden: true, message: "Hidden" }, morning),
 	).toBeNull();
 	expect(await greetingPrefs(s)).toEqual({ hidden: false, message: "" });
-	await greetingPrefs(s, { hidden: false, message: "  Minimal light  " });
+	await greetingPrefs(s, {
+		displayName: "  Sky  ",
+		hidden: false,
+		message: "  Minimal light  ",
+	});
+	await expect(
+		greetingPrefs(s, { displayName: "x".repeat(101), message: "Not saved" }),
+	).rejects.toThrow();
 	const reopened = await restart();
+	expect(await settings(reopened, "profile")).toMatchObject({ displayName: "Sky" });
 	expect(await greetingPrefs(reopened)).toEqual({
 		hidden: false,
 		message: "Minimal light",
 	});
 	await greetingPrefs(reopened, { hidden: true });
+	expect(await settings(reopened, "profile")).toMatchObject({ displayName: "Sky" });
 	expect(await greetingPrefs(reopened)).toEqual({
 		hidden: true,
 		message: "Minimal light",

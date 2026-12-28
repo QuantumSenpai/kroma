@@ -315,6 +315,7 @@ export function LayersSheet({
 								/>
 							</View>
 							<ScrollView
+								keyboardShouldPersistTaps="handled"
 								horizontal
 								showsHorizontalScrollIndicator={false}
 								contentContainerStyle={{ gap: space[2] }}
@@ -359,6 +360,7 @@ export function LayersSheet({
 			)}
 
 			<ScrollView
+				keyboardShouldPersistTaps="handled"
 				contentContainerStyle={{
 					paddingHorizontal: space[4],
 					paddingVertical: space[3],

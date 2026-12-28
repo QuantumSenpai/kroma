@@ -99,3 +99,5 @@ R1 recovery result · Android Gallery uses verified native point adjustments and
 07J-R2 fonts · Persist the workspace font index and recent selection together before applying an imported face. Preview private fonts using the same local native renderer as canvas text.
 
 07J-R2 enhancement · Render detail in horizontal strips with overlapping source rows for denoise and blur. Preserve the full-image clarity radius. Use a mutable output for subsequent export grading and never write cached originals.
+
+07J-R2 feedback · Save the local profile and greeting atomically. Only return to the gallery and announce success after commit. Retain edits on failure. Use native press feedback and keep keyboard-visible controls actionable without firing during scroll.

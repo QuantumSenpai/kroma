@@ -1,5 +1,17 @@
 # Kroma · session recovery
 
+2026-12-28T12:00:02Z · 07J-R2 review · 07J-R2 feedback complete locally. 115 tests in 14 files, typecheck, lint (444 warnings), docs and whitespace checks passed. Verification in docs/verification/07j-r2.md. No dependency, schema, EAS or phone changes. Next push reviewed commit and compare origin/main. On resume check git log and origin before retry. Device interaction and timing remain open. User handles Expo.
+
+2026-12-28T11:59:26Z · 07J-R2 review · README rewritten with official icon, synthetic poster sheet docs/images/kroma-posters.png, canvas, fonts, export, privacy and setup. docs:check passed. Next final diff review, sequential tests, then commit and push only this revision.
+
+2026-12-28T11:58:23Z · 07J-R2 review · Studio.tsx, ui.tsx, Editor.tsx, ExportScreen.tsx and nested panels updated for tap, keyboard, pending and success feedback. Platform lint caught Android-only toast, replaced with non-blocking live region. Lint now passes with 444 warnings. Next rewrite README and rerun sequential suite before authorized push.
+
+2026-12-28T11:56:42Z · 07J-R2 review · Atomic profile and note writes in packages/offline/workspace.ts and apps/mobile/project.ts. Added restart and rollback checks in tests/mobile.test.ts. 23 tests passed. Next wire Studio action progress and shared button feedback.
+
+2026-12-28T11:56:17Z · 07J-R2 review · 07J-R2 feedback. User handles Expo and phone testing, superseding prior install step. main ea7981e equals origin, only preserved handoff dirty. Authorized UI and README push only. Plan transactional greeting save with confirmation, shared tap feedback, first-tap keyboard handling and action-specific progress. Verify rollback, restart, lint, typecheck, tests and docs. Next extract settings transaction in packages/offline/workspace.ts. No schema or dependency changes.
+
+2026-12-28T11:24:45Z · 07J-R2 review · main ea7981e confirmed on origin. Personal Android preview 0.1.8 (9) accepted once, IN_QUEUE matching SHA. [EAS build](https://expo.dev/accounts/kyzenn/projects/kroma-android/builds/b74e1c57-23b2-448c-bae8-27d35f31e6b7). Next monitor this build, check APK integrity, package, signer and connected phone state, install in-place and verify hash. Do not resubmit.
+
 2026-12-28T11:24:15Z · 07J-R2 review · 0.1.8 (9) preflight passed, 115 tests and 115 archive files matched. OPPO installed base APK hash equals verified code 8. Next commit and push main, submit preview once. Check origin and EAS build:list before retry.
 
 2026-12-28T11:23:28Z · 07J-R2 review · Authorized main push, personal EAS Android preview and in-place install on connected OPPO. 3284ef1 matches origin, 36 modified and 21 new files, nothing staged. Code 8 finished and installed. Next bump to 0.1.8 (9), verify archive and checks, push, submit once, compare signer and install with adb -d install -r. Preserve data and protections. No migrations.

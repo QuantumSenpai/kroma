@@ -127,7 +127,8 @@ export type ButtonProps = {
 	face?: string;
 };
 
-// Zero-state Pressable button: immediate visual acknowledgement with no JS re-render on press.
+const lightRipple = { color: "#FFFFFF38", foreground: true };
+const darkRipple = { color: "#00000038", foreground: true };
 export const Button = memo(function Button({
 	label,
 	icon: Icon,
@@ -164,6 +165,7 @@ export const Button = memo(function Button({
 			accessibilityRole="button"
 			accessibilityLabel={label}
 			accessibilityState={{ disabled, selected }}
+			android_ripple={reduced ? undefined : primary || selected ? darkRipple : lightRipple}
 			disabled={disabled}
 			hitSlop={4}
 			onPressIn={() => {
@@ -181,11 +183,12 @@ export const Button = memo(function Button({
 					minHeight: 48,
 					minWidth: 48,
 					borderRadius: primary ? radius.md : radius.sm,
+					overflow: "hidden",
 					paddingHorizontal: only ? 0 : compact ? space[3] : space[4],
 					backgroundColor:
-						pressed && !primary && !selected ? palette.active : baseBg,
+						pressed && !disabled && !primary && !selected ? palette.active : baseBg,
 					opacity: disabled ? 0.32 : pressed ? 0.78 : 1,
-					transform: [{ scale: pressed && !reduced ? 0.97 : 1 }],
+					transform: [{ scale: pressed && !disabled && !reduced ? 0.97 : 1 }],
 				},
 			]}
 		>

@@ -379,6 +379,7 @@ function Browse(props: Props & { sample: Sample }) {
 			{!looks && (
 				<View style={s.row}>
 					<ScrollView
+						keyboardShouldPersistTaps="handled"
 						horizontal
 						showsHorizontalScrollIndicator={false}
 						contentContainerStyle={{ gap: space[2] }}
@@ -447,6 +448,7 @@ function Browse(props: Props & { sample: Sample }) {
 			{!looks && (
 				<>
 					<ScrollView
+						keyboardShouldPersistTaps="handled"
 						horizontal
 						showsHorizontalScrollIndicator={false}
 						contentContainerStyle={{ gap: space[2] }}

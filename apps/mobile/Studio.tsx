@@ -11,6 +11,7 @@ import {
 	Alert,
 	BackHandler,
 	FlatList,
+	Keyboard,
 	KeyboardAvoidingView,
 	Pressable,
 	ScrollView,
@@ -106,6 +107,8 @@ const ProjectCard = memo(function ProjectCard({
 	);
 });
 
+type LibraryAction = "pick" | "open" | "restore" | "greeting" | "format" | "signIn" | "signOut";
+
 export function Studio({
 	session,
 	guest,
@@ -135,7 +138,15 @@ export function Studio({
 	}>();
 	const [state, setState] = useState<State>();
 	const [rows, setRows] = useState<Summary[]>();
-	const [busy, setBusy] = useState(false);
+	const [action, setAction] = useState<LibraryAction>();
+	const running = useRef(false);
+	const [notice, setNotice] = useState("");
+	useEffect(() => {
+		if (!notice) return;
+		const timer = setTimeout(() => setNotice(""), 1800);
+		return () => clearTimeout(timer);
+	}, [notice]);
+	const busy = action !== undefined;
 	const [format, setFormat] = useState<Format>("png");
 	const [profile, setProfile] = useState("");
 	const [name, setName] = useState("");
@@ -168,12 +179,18 @@ export function Studio({
 	}, []);
 
 	const run = useCallback(
-		async (task: () => Promise<void>) => {
-			if (busy) return;
-			setBusy(true);
+		async (kind: LibraryAction, task: () => Promise<void>) => {
+			if (running.current) return;
+			running.current = true;
+			setAction(kind);
+			setNotice("");
 			try {
 				await task();
 			} catch (e) {
+				if (kind === "greeting") {
+					Alert.alert("Greeting not saved", "Your edits are still here. Try saving again.");
+					return;
+				}
 				const message = e instanceof Error ? e.message : "";
 				Alert.alert(
 					"Could not finish",
@@ -186,10 +203,11 @@ export function Studio({
 								: "Check the file and try again. Your original is safe.",
 				);
 			} finally {
-				setBusy(false);
+				running.current = false;
+				setAction(undefined);
 			}
 		},
-		[busy],
+		[],
 	);
 
 	useEffect(() => {
@@ -271,7 +289,7 @@ export function Studio({
 	const [startDesign, design] = useState(false);
 	const pick = useCallback(
 		(layout = false) => {
-			run(async () => {
+			run("pick", async () => {
 				const controller = new AbortController();
 				try {
 					const h = await pickPhoto(
@@ -295,11 +313,12 @@ export function Studio({
 
 	const openProject = useCallback(
 		(item: Summary) => {
-			run(async () => {
+			run(trash ? "restore" : "open", async () => {
 				const h = await projects.open(item.id);
 				if (trash) {
 					await projects.update(h.id, h.revision, {}, false);
 					setRows((prev) => prev?.filter((row) => row.id !== h.id));
+					setNotice("Project restored");
 				} else {
 					design(false);
 					setState(h);
@@ -392,6 +411,7 @@ export function Studio({
 						<Text style={s.label}>Gallery greeting</Text>
 						<Field
 							value={name}
+							editable={!busy}
 							onChangeText={setName}
 							maxLength={60}
 							placeholder="Display name (optional)"
@@ -399,6 +419,7 @@ export function Studio({
 						/>
 						<Field
 							value={welcomeInput}
+							editable={!busy}
 							onChangeText={setWelcomeInput}
 							maxLength={100}
 							placeholder="Custom welcome note (optional)"
@@ -409,21 +430,20 @@ export function Studio({
 								grow
 								label={hideGreeting ? "Greeting hidden" : "Greeting visible"}
 								selected={!hideGreeting}
+								disabled={busy}
 								onPress={() => setHideGreeting(!hideGreeting)}
 							/>
 							<Button
 								grow
 								kind="primary"
-								label="Save"
+								label={action === "greeting" ? "Saving…" : "Save"}
 								disabled={busy || !greetingDirty}
 								onPress={() =>
-									run(async () => {
+									run("greeting", async () => {
 										const cleanName = name.trim();
-										await settings(session, "profile", {
-											schemaVersion: 1,
-											displayName: cleanName,
-										});
+										Keyboard.dismiss();
 										const savedGreet = await greetingPrefs(session, {
+											displayName: cleanName,
 											hidden: hideGreeting,
 											message: welcomeInput.trim(),
 										});
@@ -432,6 +452,8 @@ export function Studio({
 										setGreeting(savedGreet);
 										setWelcomeInput(savedGreet.message);
 										setHideGreeting(savedGreet.hidden);
+										home();
+										setNotice("Greeting saved");
 									})
 								}
 							/>
@@ -451,7 +473,7 @@ export function Studio({
 									selected={format === f}
 									disabled={busy}
 									onPress={() =>
-										run(async () => {
+										run("format", async () => {
 											setFormat(await preferences(session, f));
 										})
 									}
@@ -470,6 +492,7 @@ export function Studio({
 						<Text style={s.label}>Library</Text>
 						<Button
 							label="Trash"
+							disabled={busy}
 							icon={Trash2}
 							onPress={() => {
 								setRows(undefined);
@@ -493,11 +516,11 @@ export function Studio({
 								{!guest ? (
 									<Button
 										kind="quiet"
-										label="Sign out to local library"
+										label={action === "signOut" ? "Signing out…" : "Sign out to local library"}
 										icon={LogOut}
 										disabled={busy}
 										onPress={() =>
-											run(async () => {
+											run("signOut", async () => {
 												await signOut();
 												home();
 											})
@@ -555,10 +578,10 @@ export function Studio({
 											<Button
 												grow
 												kind="primary"
-												label={busy ? "Signing in…" : "Sign in"}
+												label={action === "signIn" ? "Signing in…" : "Sign in"}
 												disabled={busy || !email.trim() || !password}
 												onPress={() =>
-													run(async () => {
+													run("signIn", async () => {
 														setAuthError("");
 														try {
 															await signIn(email, password);
@@ -643,6 +666,7 @@ export function Studio({
 							kind="quiet"
 							icon={Settings2}
 							label="Settings"
+							disabled={busy}
 							onPress={() => {
 								setName(profile);
 								setWelcomeInput(greeting.message);
@@ -733,7 +757,7 @@ export function Studio({
 								<Button
 									kind="primary"
 									icon={Plus}
-									label="New edit"
+									label={action === "pick" ? "Opening…" : "New edit"}
 									disabled={busy}
 									onPress={() => pick(false)}
 								/>
@@ -754,6 +778,25 @@ export function Studio({
 				}
 			/>
 
+			{(notice || action === "open" || action === "restore") && (
+				<View
+					pointerEvents="none"
+					style={{
+						position: "absolute",
+						alignSelf: "center",
+						bottom: 84,
+						backgroundColor: palette.elevated,
+						paddingHorizontal: space[4],
+						paddingVertical: space[2],
+						borderRadius: radius.md,
+					}}
+				>
+					<Text accessibilityLiveRegion="polite" style={s.strong}>
+						{notice || (action === "open" ? "Opening project…" : "Restoring project…")}
+					</Text>
+				</View>
+			)}
+
 			{!trash && !searching && rows && rows.length > 0 && (
 				<View
 					pointerEvents="box-none"
@@ -764,7 +807,7 @@ export function Studio({
 					}}
 				>
 					<Button
-						label="New edit"
+						label={action === "pick" ? "Opening…" : "New edit"}
 						icon={Plus}
 						kind="primary"
 						disabled={busy}

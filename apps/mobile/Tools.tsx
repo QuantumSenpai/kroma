@@ -167,6 +167,7 @@ function SliderPanel<T extends ControlKey>({
 	return (
 		<View style={{ gap: space[2] }}>
 			<ScrollView
+				keyboardShouldPersistTaps="handled"
 				horizontal
 				showsHorizontalScrollIndicator={false}
 				contentContainerStyle={{ gap: space[2] }}
@@ -355,6 +356,7 @@ export const Crop = memo(function Crop({
 	return (
 		<View style={{ gap: space[2] }}>
 			<ScrollView
+				keyboardShouldPersistTaps="handled"
 				horizontal
 				showsHorizontalScrollIndicator={false}
 				contentContainerStyle={{ gap: space[2] }}
