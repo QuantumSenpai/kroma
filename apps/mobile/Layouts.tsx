@@ -14,7 +14,16 @@ import {
 	words,
 	signature,
 } from "./collage.ts";
-import { Button, Field, styles as s, accent, muted } from "./ui.tsx";
+import {
+	Button,
+	Field,
+	haptic,
+	palette,
+	radius,
+	space,
+	styles as s,
+	useReduced,
+} from "./ui.tsx";
 import { Preview } from "./Preview.tsx";
 
 export function Layouts({
@@ -30,6 +39,7 @@ export function Layouts({
 	apply: (p: Project) => void;
 	cancel: () => void;
 }) {
+	const reduced = useReduced();
 	const doc = item.document;
 	const [layout, choose] = useState(layoutIndex(doc));
 	const [size, resize] = useState(designSize(doc));
@@ -60,59 +70,78 @@ export function Layouts({
 		preview(selected);
 	}, [preview, selected]);
 	return (
-		<View style={{ gap: 10 }}>
+		<View style={{ gap: space[2] }}>
 			<Text style={s.label}>
 				{photos.length} photos ·{" "}
 				{best < 0 ? "Edit copy" : "Best fit · " + layouts[best]}
 			</Text>
 			<ScrollView
 				horizontal
-				contentContainerStyle={{ gap: 10 }}
+				contentContainerStyle={{ gap: space[2] }}
 				showsHorizontalScrollIndicator={false}
 			>
-				{layouts.map((name, i) => (
-					<Pressable
-						key={name}
-						accessibilityRole="button"
-						accessibilityState={{ selected: i === layout }}
-						onPress={() => choose(i)}
-						style={{ width: 100, gap: 5 }}
-					>
-						<View
-							style={{
-								height: 84,
-								borderRadius: 6,
-								borderWidth: 1,
-								borderColor: layout === i ? accent : "#383838",
-								padding: 4,
+				{layouts.map((name, i) => {
+					const active = layout === i;
+					return (
+						<Pressable
+							key={name}
+							accessibilityRole="button"
+							accessibilityState={{ selected: active }}
+							onPress={() => {
+								haptic("select");
+								choose(i);
 							}}
+							style={({ pressed }) => ({
+								width: 96,
+								gap: space[1],
+								opacity: pressed ? 0.76 : 1,
+								transform: [{ scale: pressed && !reduced ? 0.97 : 1 }],
+							})}
 						>
-							{choices[i] && (
-								<Preview
-									session={session}
-									item={{ ...item, document: choices[i] }}
-									small
-									contain
-								/>
-							)}
-						</View>
-						<Text
-							style={[
-								s.note,
-								{
-									color: layout === i ? accent : muted,
-									textAlign: "center",
-								},
-							]}
-						>
-							{name}
-						</Text>
-					</Pressable>
-				))}
+							<View
+								style={{
+									height: 84,
+									borderRadius: radius.sm,
+									borderWidth: active ? 2 : 1,
+									borderColor: active ? palette.text : palette.divider,
+									backgroundColor: palette.elevated,
+									padding: 3,
+									overflow: "hidden",
+								}}
+							>
+								{choices[i] && (
+									<Preview
+										session={session}
+										item={{ ...item, document: choices[i] }}
+										small
+										contain
+									/>
+								)}
+							</View>
+							<Text
+								style={[
+									s.note,
+									{
+										color: active ? palette.text : palette.secondary,
+										fontFamily: active ? "Bold" : "Geist",
+										textAlign: "center",
+									},
+								]}
+							>
+								{name}
+							</Text>
+						</Pressable>
+					);
+				})}
 			</ScrollView>
-			<ScrollView horizontal showsHorizontalScrollIndicator={false}>
+			<ScrollView
+				horizontal
+				showsHorizontalScrollIndicator={false}
+				contentContainerStyle={{ gap: space[2] }}
+			>
 				{["1:1", "4:5", "9:16", "16:9"].map((label, i) => (
 					<Button
+						compact
 						label={label}
 						selected={size === i}
 						key={label}
@@ -141,12 +170,6 @@ export function Layouts({
 				onChangeText={setMark}
 				maxLength={24}
 			/>
-			{selected && (
-				<Text style={s.note}>
-					Applying a layout rebuilds frames and shapes. Use Text for
-					lettering-only edits.
-				</Text>
-			)}
 			{changed && !selected && (
 				<Text style={s.note}>
 					Use shorter text and simple Latin characters.
@@ -168,6 +191,7 @@ export function Layouts({
 
 const { default: Slider } =
 	require("@react-native-community/slider") as typeof import("@react-native-community/slider");
+
 export function PhotoFrames({
 	doc,
 	page,
@@ -226,11 +250,16 @@ export function PhotoFrames({
 		change(image);
 	}
 	return (
-		<View style={{ gap: 4 }}>
-			<ScrollView horizontal showsHorizontalScrollIndicator={false}>
+		<View style={{ gap: space[2] }}>
+			<ScrollView
+				horizontal
+				showsHorizontalScrollIndicator={false}
+				contentContainerStyle={{ gap: space[2] }}
+			>
 				{boxes.map((box, i) => (
 					<Button
 						key={box.id}
+						compact
 						selected={slot === i}
 						label={"Photo " + (i + 1)}
 						onPress={() => choose(i)}
@@ -240,32 +269,35 @@ export function PhotoFrames({
 			<View style={s.row}>
 				<Button
 					grow
-					label="Fit whole"
+					compact
+					label="Fit"
 					selected={value.fit}
 					onPress={() => update({ ...defaults, fit: true })}
 				/>
 				<Button
 					grow
+					compact
 					label="Fill"
 					selected={!value.fit}
 					onPress={() => update({ ...value, fit: false })}
 				/>
-				<Button grow label="Reset" onPress={() => update(defaults)} />
+				<Button grow compact label="Reset" onPress={() => update(defaults)} />
 			</View>
 			{!value.fit &&
 				(["zoom", "x", "y"] as const).map((key, i) => (
 					<View key={key} style={s.row}>
-						<Text style={[s.note, { width: 80 }]}>
+						<Text style={[s.label, { width: 78 }]}>
 							{["Zoom", "Horizontal", "Vertical"][i]}
 						</Text>
 						<Slider
-							style={{ flex: 1, height: 42 }}
+							style={{ flex: 1, height: 48 }}
 							accessibilityLabel={["Zoom", "Horizontal", "Vertical"][i]}
 							minimumValue={i === 0 ? 1 : 0}
 							maximumValue={i === 0 ? 4 : 1}
 							value={value[key]}
-							minimumTrackTintColor={accent}
-							thumbTintColor={accent}
+							minimumTrackTintColor={palette.text}
+							maximumTrackTintColor={palette.divider}
+							thumbTintColor={palette.text}
 							onSlidingStart={() => {
 								sliding.current = true;
 							}}

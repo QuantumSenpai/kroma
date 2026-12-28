@@ -4,6 +4,29 @@ import { layoutText } from "../../packages/offline/graphics/text.ts";
 import type { Project } from "../../packages/offline/workspace.ts";
 import type { PhotoRecipe } from "../../packages/contracts/photo.ts";
 
+export function adaptiveEdge({
+	small = false,
+	contain = false,
+	interactive = false,
+	viewportEdge = 800,
+	pixelRatio = 1,
+	zoom = 1,
+}: {
+	small?: boolean;
+	contain?: boolean;
+	interactive?: boolean;
+	viewportEdge?: number;
+	pixelRatio?: number;
+	zoom?: number;
+}) {
+	if (small) return contain ? 420 : 280;
+	if (interactive) return 480;
+	const physical = Math.round(
+		Math.max(320, viewportEdge) * Math.max(1, pixelRatio) * Math.max(1, zoom),
+	);
+	return Math.max(800, Math.min(2048, physical));
+}
+
 function supported(p?: PhotoRecipe) {
 	return (
 		!p?.lut &&

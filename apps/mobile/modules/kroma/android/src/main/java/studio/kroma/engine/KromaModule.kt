@@ -6,6 +6,8 @@ import android.graphics.*
 import android.net.Uri
 import android.os.*
 import android.util.LruCache
+import android.view.HapticFeedbackConstants
+import androidx.annotation.RequiresApi
 import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
@@ -26,6 +28,9 @@ internal inline fun <T> timed(label: String, block: () -> T): T {
 
 private const val PART = 262144
 private const val LIMIT = 48 * 1024 * 1024
+private const val MAX_PREVIEW_EDGE = 2048
+private const val INTERACTIVE_EDGE = 480
+
 private fun directory(app: AppContext) = File(app.persistentFilesDirectory, "kroma-studio")
 private fun chunk(app: AppContext, file: String, index: Int): File {
   require(java.util.UUID.fromString(file).toString() == file && index in 0 until LIMIT / PART)
@@ -116,35 +121,203 @@ internal fun png(bytes: ByteArray, converted: Boolean): ByteArray? {
 private object Frames {
   val worker = Executors.newSingleThreadExecutor()
   val thumbs = Executors.newSingleThreadExecutor()
-  val cache = object : LruCache<String, Bitmap>(20 * 1024 * 1024) {
+  private val editorBudget = (Runtime.getRuntime().maxMemory() / 10L)
+    .coerceIn(16L * 1024 * 1024, 28L * 1024 * 1024).toInt()
+  val cache = object : LruCache<String, Bitmap>(editorBudget) {
+    override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
+  }
+  val thumbCache = object : LruCache<String, Bitmap>(8 * 1024 * 1024) {
     override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
   }
   @Volatile var epoch = 0
-  @Synchronized fun clear() { epoch++; cache.evictAll() }
+  @Volatile var backgrounded = false
+
+  @Synchronized fun clear() {
+    epoch++
+    cache.evictAll()
+    thumbCache.evictAll()
+    worker.execute { clearScratch() }
+  }
   @Synchronized fun trim(level: Int) {
-    if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) {
+    if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND || level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) {
       clear()
+    } else if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+      cache.trimToSize(cache.maxSize() / 4)
+      thumbCache.trimToSize(thumbCache.maxSize() / 2)
     } else if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
       cache.trimToSize(cache.maxSize() / 2)
+      thumbCache.trimToSize(thumbCache.maxSize() / 2)
     }
   }
-  @Synchronized fun retain(version: Int, key: String, image: Bitmap) {
-    if (version == epoch) cache.put(key, image)
+  @Synchronized fun retain(version: Int, key: String, image: Bitmap, isThumb: Boolean = false) {
+    if (version != epoch) return
+    if (isThumb) thumbCache.put(key, image) else cache.put(key, image)
   }
-  fun load(app: AppContext, spec: JSONObject, requested: Int = spec.optInt("edge",800)): Bitmap {
-    val edge = requested.coerceIn(96,1600)
-    val key = spec.getString("key") + "/" + edge
+  fun load(app: AppContext, spec: JSONObject, requested: Int = spec.optInt("edge", 800)): Bitmap {
+    val edge = requested.coerceIn(96, MAX_PREVIEW_EDGE)
+    val isThumb = spec.optBoolean("small") || edge <= 420
+    val baseKey = spec.getString("key")
+    val key = "$baseKey/$edge"
     val epochAtStart = epoch
-    cache.get(key)?.let { return it }
-    val full = if (edge < 800) cache.get(spec.getString("key") + "/800") else null
-    val result = if (full != null) scaled(full, edge) else if (spec.has("uri")) {
+    (if (isThumb) thumbCache.get(key) else cache.get(key))?.let { return it }
+    if (isThumb) cache.get(key)?.let { return it }
+    // Downscale from an already-cached larger bitmap instead of re-reading and hashing disk chunks.
+    val larger = if (edge < 800) {
+      cache.get("$baseKey/800")
+        ?: cache.get("$baseKey/1200")
+        ?: cache.get("$baseKey/1600")
+        ?: cache.get("$baseKey/2048")
+    } else if (edge < 1600) {
+      cache.get("$baseKey/1600") ?: cache.get("$baseKey/2048")
+    } else null
+    val result = if (larger != null) scaled(larger, edge) else if (spec.has("uri")) {
       decode(ImageDecoder.createSource(input(app, spec.getString("uri"))), edge)
     } else {
       val bytes = verified(app, spec.getString("file"), spec.getInt("size"), spec.getString("digest"))
       decode(ImageDecoder.createSource(ByteBuffer.wrap(bytes)), edge)
     }
-    retain(epochAtStart, key, result)
+    retain(epochAtStart, key, result, isThumb)
     return result
+  }
+}
+
+// Single-pass linear-light AGSL shader matching packages/offline/photo/colour.ts.
+private const val GRADE_AGSL = """
+uniform shader uImage;
+uniform float2 uOrigin;
+uniform float2 uSize;
+uniform float uExposure;
+uniform float uContrast;
+uniform float uBrightness;
+uniform float uShadows;
+uniform float uHighlights;
+uniform float uBlacks;
+uniform float uWhites;
+uniform float3 uWb;
+uniform float uSaturation;
+uniform float uVibrance;
+uniform float uHasColour;
+uniform float uGrain;
+uniform float uGrainSeed;
+uniform float uVignette;
+uniform float uVignetteExp;
+
+float toLinearCh(float x) {
+  return x <= 0.04045 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4);
+}
+float toSrgbCh(float x) {
+  float c = clamp(x, 0.0, 1.0);
+  return c <= 0.0031308 ? 12.92 * c : 1.055 * pow(c, 1.0 / 2.4) - 0.055;
+}
+float smoothUnit(float x) {
+  float t = clamp(x, 0.0, 1.0);
+  return t * t * (3.0 - 2.0 * t);
+}
+
+half4 main(float2 fragCoord) {
+  half4 texel = uImage.eval(fragCoord);
+  float a = float(texel.a);
+  float3 srgb = a > 0.0001 ? clamp(float3(texel.rgb) / a, 0.0, 1.0) : float3(0.0);
+  float3 lin = float3(toLinearCh(srgb.r), toLinearCh(srgb.g), toLinearCh(srgb.b)) * uWb;
+  float y = dot(lin, float3(0.2126, 0.7152, 0.0722));
+  float yc = clamp(y, 0.0, 1.0);
+  float stops = uExposure
+    + uShadows * (1.0 - smoothUnit(yc / 0.42))
+    + uHighlights * smoothUnit((yc - 0.35) / 0.65)
+    + uBlacks * (1.0 - smoothUnit(yc / 0.12))
+    + uWhites * smoothUnit((yc - 0.72) / 0.28);
+  float lit = y * exp2(stops);
+  float target = max(0.0, 0.18 * pow(max(lit, 0.0) / 0.18, uContrast) + uBrightness);
+  float hi = max(lin.r, max(lin.g, lin.b));
+  float lo = min(lin.r, min(lin.g, lin.b));
+  float muted = hi > 0.0 ? lo / hi : 1.0;
+  float factor = y > 1e-6 ? uSaturation * (1.0 + uVibrance * muted * muted) * target / y : 0.0;
+  float3 outLin = float3(target) + (lin - float3(y)) * factor;
+  if (uVignette != 0.0) {
+    if (uHasColour > 0.5) outLin = clamp(outLin, 0.0, 1.0);
+    float2 uv = (fragCoord - uOrigin) / max(uSize, float2(1.0));
+    float dist = length(uv * 2.0 - 1.0) * 0.70710678;
+    float shade = exp2(-2.0 * uVignette * smoothUnit(pow(max(dist, 0.0), uVignetteExp)));
+    outLin *= shade;
+  }
+  float3 outSrgb = float3(toSrgbCh(outLin.r), toSrgbCh(outLin.g), toSrgbCh(outLin.b));
+  if (uGrain > 0.0) {
+    float2 p = floor(fragCoord - uOrigin);
+    float h = fract(sin(dot(p, float2(12.9898, 78.233)) + uGrainSeed * 0.017) * 43758.5453);
+    outSrgb += (h - 0.5) * uGrain;
+  }
+  return half4(clamp(outSrgb, 0.0, 1.0) * a, a);
+}
+"""
+
+@RequiresApi(33)
+private class GpuGrade {
+  val shader = RuntimeShader(GRADE_AGSL)
+  private var boundBitmap: Bitmap? = null
+  private var bitmapShader: BitmapShader? = null
+  private val matrix = Matrix()
+  private val srcRect = RectF()
+
+  fun configure(bitmap: Bitmap, dstRect: RectF, recipe: JSONObject?): Boolean {
+    if (!canUseGpuGrade(recipe)) return false
+    if (boundBitmap !== bitmap) {
+      boundBitmap = bitmap
+      bitmapShader = BitmapShader(bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+    }
+    val bs = bitmapShader ?: return false
+    srcRect.set(0f, 0f, bitmap.width.toFloat(), bitmap.height.toFloat())
+    matrix.setRectToRect(srcRect, dstRect, Matrix.ScaleToFit.FILL)
+    bs.setLocalMatrix(matrix)
+    shader.setInputShader("uImage", bs)
+    shader.setFloatUniform("uOrigin", dstRect.left, dstRect.top)
+    shader.setFloatUniform("uSize", max(1f, dstRect.width()), max(1f, dstRect.height()))
+
+    val l = recipe?.optJSONObject("light")
+    val c = recipe?.optJSONObject("colour")
+    val d = recipe?.optJSONObject("detail")
+    val ev = (l?.optDouble("exposure", 0.0) ?: 0.0).toFloat()
+    val contrast = 2.0.pow(l?.optDouble("contrast", 0.0) ?: 0.0).toFloat()
+    val brightness = ((l?.optDouble("brightness", 0.0) ?: 0.0) * 0.18).toFloat()
+    val shadows = (l?.optDouble("shadows", 0.0) ?: 0.0).toFloat()
+    val highlights = (l?.optDouble("highlights", 0.0) ?: 0.0).toFloat()
+    val blacks = (l?.optDouble("blacks", 0.0) ?: 0.0).toFloat()
+    val whites = (l?.optDouble("whites", 0.0) ?: 0.0).toFloat()
+
+    val temp = (c?.optDouble("temperature", 0.0) ?: 0.0) * 0.6
+    val tint = c?.optDouble("tint", 0.0) ?: 0.0
+    val red = 2.0.pow(temp + tint * 0.15)
+    val green = 2.0.pow(-tint * 0.3)
+    val blue = 2.0.pow(-temp + tint * 0.15)
+    val norm = 0.2126 * red + 0.7152 * green + 0.0722 * blue
+    val saturation = if (c?.optBoolean("monochrome") == true) 0f else (1.0 + (c?.optDouble("saturation", 0.0) ?: 0.0)).toFloat()
+    val vibrance = (c?.optDouble("vibrance", 0.0) ?: 0.0).toFloat()
+    val grain = ((d?.optDouble("grain", 0.0) ?: 0.0) * 0.08).toFloat()
+    val seed = ((d?.optLong("seed", 0L) ?: 0L) and 0xffffL).toFloat()
+    val vignette = (d?.optDouble("vignette", 0.0) ?: 0.0).toFloat()
+    val falloff = d?.optDouble("falloff", 0.5) ?: 0.5
+    val vignetteExp = (2.5 - 2.0 * falloff).toFloat()
+
+    shader.setFloatUniform("uExposure", ev)
+    shader.setFloatUniform("uContrast", contrast)
+    shader.setFloatUniform("uBrightness", brightness)
+    shader.setFloatUniform("uShadows", shadows)
+    shader.setFloatUniform("uHighlights", highlights)
+    shader.setFloatUniform("uBlacks", blacks)
+    shader.setFloatUniform("uWhites", whites)
+    shader.setFloatUniform("uWb", (red / norm).toFloat(), (green / norm).toFloat(), (blue / norm).toFloat())
+    shader.setFloatUniform("uSaturation", saturation)
+    shader.setFloatUniform("uVibrance", vibrance)
+    shader.setFloatUniform("uHasColour", if (c != null) 1f else 0f)
+    shader.setFloatUniform("uGrain", grain)
+    shader.setFloatUniform("uGrainSeed", seed)
+    shader.setFloatUniform("uVignette", vignette)
+    shader.setFloatUniform("uVignetteExp", vignetteExp)
+    return true
+  }
+
+  fun clear() {
+    boundBitmap = null
+    bitmapShader = null
   }
 }
 
@@ -162,7 +335,22 @@ class KromaModule : Module() {
       appContext.reactContext?.unregisterComponentCallbacks(memory)
       Frames.clear()
     }
-    OnActivityEntersBackground { Frames.clear() }
+    OnActivityEntersBackground {
+      Frames.backgrounded = true
+      Frames.trim(ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)
+    }
+    OnActivityEntersForeground {
+      Frames.backgrounded = false
+    }
+    Function("haptic") { kind: String ->
+      val view = appContext.currentActivity?.window?.decorView ?: return@Function
+      val code = when (kind) {
+        "select" -> HapticFeedbackConstants.CLOCK_TICK
+        "confirm" -> if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.CONTEXT_CLICK
+        else -> HapticFeedbackConstants.KEYBOARD_TAP
+      }
+      view.post { view.performHapticFeedback(code) }
+    }
     AsyncFunction("expire") { expire(requireNotNull(appContext.reactContext)) }
     AsyncFunction("prepare") { input: String, mode: String ->
       prepare(requireNotNull(appContext.reactContext), input, mode)
@@ -253,6 +441,9 @@ class KromaModule : Module() {
       Events("onFailure")
       Prop("spec") { view: KromaView, value: String -> view.submit(value) }
       AsyncFunction("draft") { view: KromaView, value: String, revision: Int -> view.draft(value, revision) }
+      AsyncFunction("viewport") { view: KromaView, zoom: Double, panX: Double, panY: Double ->
+        view.setViewport(zoom.toFloat(), panX.toFloat(), panY.toFloat())
+      }
     }
   }
 }
@@ -262,6 +453,7 @@ class KromaView(context: Context, app: AppContext) : ExpoView(context, app) {
 
   private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
   private val shaderPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+  private val gpu = lazy { if (Build.VERSION.SDK_INT >= 33) runCatching { GpuGrade() }.getOrNull() else null }
   private val guideOuterPaint = Paint().apply {
     style = Paint.Style.STROKE
     strokeWidth = 3f
@@ -276,122 +468,232 @@ class KromaView(context: Context, app: AppContext) : ExpoView(context, app) {
   }
   private val dstRect = RectF()
   private val main = Handler(Looper.getMainLooper())
+  private var lastRawSpec: String? = null
   private var settled: JSONObject? = null
   private var frame: Bitmap? = null
+  private var gpuBase: Bitmap? = null
+  private var gpuBaseGeoKey: String? = null
+  private var gpuRecipe: JSONObject? = null
+  private var gpuEdge = 0
+  private var displayed: JSONObject? = null
   @Volatile private var latest: JSONObject? = null
   private var active = false
   @Volatile private var generation = 0
   private var cover = false
   private var guides = 0
+  private var viewZoom = 1f
+  private var viewPanX = 0f
+  private var viewPanY = 0f
 
   init { setWillNotDraw(false) }
   private var revision = -1
+
   fun submit(value: String) {
+    if (value == lastRawSpec) return
+    lastRawSpec = value
     val spec = JSONObject(value)
     settled = spec
     enqueue(spec)
   }
+
+  fun setViewport(zoom: Float, panX: Float, panY: Float) {
+    val density = resources.displayMetrics.density
+    val clampedZoom = zoom.coerceIn(1f, 5f)
+    viewZoom = clampedZoom
+    viewPanX = panX * density
+    viewPanY = panY * density
+    invalidate()
+    val base = settled ?: return
+    if (base.optBoolean("small") || base.optBoolean("overlay") || Frames.backgrounded) return
+    main.removeCallbacks(refine)
+    if (clampedZoom > 1.25f) {
+      main.postDelayed(refine, 180)
+    }
+  }
+
   fun draft(value: String, expected: Int) {
     val base = settled ?: return
     if (expected != revision || base.has("nodes")) return
     if (value.isEmpty()) return enqueue(base)
-    val spec = JSONObject(base, base.keys().asSequence().toList().toTypedArray())
-    enqueue(spec.put("recipe", JSONObject(value)).put("edge", 720))
+    val recipe = JSONObject(value)
+    val spec = JSONObject(base, base.keys().asSequence().toList().toTypedArray()).put("recipe", recipe)
+    val key = geometryKey(spec)
+    if (gpuBase != null && key == gpuBaseGeoKey && canUseGpuGrade(recipe)) {
+      main.removeCallbacks(refine)
+      latest = spec.put("edge", gpuEdge)
+      displayed = spec
+      frame = gpuBase
+      gpuRecipe = recipe
+      invalidate()
+      if (targetAdaptiveEdge() > gpuEdge + 64) main.postDelayed(refine, 180)
+      return
+    }
+    enqueue(spec.put("edge", INTERACTIVE_EDGE))
   }
-  // Keep the first frame and drag cheap. Refine only the latest idle preview.
+
+  private fun geometryKey(spec: JSONObject) =
+    spec.getString("key") + "|" + (spec.optJSONObject("recipe")?.optJSONObject("geometry")?.toString() ?: "")
+
+  private fun targetAdaptiveEdge(): Int {
+    val maxDim = max(width, height)
+    if (maxDim <= 0) return 800
+    val desired = (maxDim * viewZoom * 1.15f).roundToInt()
+    return desired.coerceIn(800, MAX_PREVIEW_EDGE)
+  }
+
+  // Keep the first frame and drag cheap. Refine only the latest idle preview to viewport/zoom density.
   private val refine = Runnable {
-    val base = settled ?: return@Runnable
-    if (latest !== base || !isAttachedToWindow || base.optInt("edge") != 800) return@Runnable
-    val target = (max(width, height)*1.2f).roundToInt().coerceIn(800, 1600)
-    if (target > 800) {
+    val base = latest ?: return@Runnable
+    if (Frames.backgrounded || !isAttachedToWindow || base.optBoolean("small") || base.optBoolean("overlay")) return@Runnable
+    val currentEdge = base.optInt("edge")
+    val target = targetAdaptiveEdge()
+    if (target > currentEdge + 64) {
       val sharp = JSONObject(base, base.keys().asSequence().toList().toTypedArray())
       enqueue(sharp.put("edge", target))
     }
   }
+
   private fun enqueue(spec: JSONObject) {
     main.removeCallbacks(refine)
-    val next = spec.optInt("revision",-1)
+    val next = spec.optInt("revision", -1)
     if (next != revision || spec.optString("key") != latest?.optString("key")) generation++
     revision = next
     latest = spec
     schedule()
   }
+
   override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
     super.onSizeChanged(w, h, oldw, oldh)
     val base = settled ?: return
     val edge = latest?.optInt("edge") ?: return
-    // Expanding the editor can change the target without changing the recipe.
-    if (!base.optBoolean("overlay") && base.optInt("edge") == 800 && edge >= 800 && max(w,h).coerceAtMost(1600) > edge ) {
-      latest = base
+    if (!base.optBoolean("overlay") && !base.optBoolean("small") && edge >= 800 && targetAdaptiveEdge() > edge + 64) {
       main.removeCallbacks(refine)
       main.postDelayed(refine, 120)
     }
   }
-  override fun onAttachedToWindow() { super.onAttachedToWindow(); schedule() }
+
+  override fun onAttachedToWindow() {
+    super.onAttachedToWindow()
+    schedule()
+  }
+
   override fun onDetachedFromWindow() {
     generation++
     main.removeCallbacks(refine)
     frame = null
+    gpuBase = null
+    gpuBaseGeoKey = null
+    displayed = null
+    gpuRecipe = null
+    shaderPaint.shader = null
+    if (Build.VERSION.SDK_INT >= 33 && gpu.isInitialized()) gpu.value?.clear()
     super.onDetachedFromWindow()
   }
-  private fun sameDrag(spec: JSONObject) = spec.optInt("edge")==720 &&
-    latest?.optInt("edge")==720 && spec.optBoolean("framing")==latest?.optBoolean("framing")
+
+  private fun sameDrag(spec: JSONObject) =
+    spec.optInt("edge") <= 720 &&
+      (latest?.optInt("edge") ?: 800) <= 720 &&
+      spec.optBoolean("framing") == latest?.optBoolean("framing")
+
   private fun schedule() {
-    if(active || !isAttachedToWindow) return
+    if (active || !isAttachedToWindow || Frames.backgrounded) return
     val spec = latest ?: return
+    if (spec === displayed) return
     active = true
     val version = generation
-    val worker = if(spec.optBoolean("small")) Frames.thumbs else Frames.worker
+    val worker = if (spec.optBoolean("small")) Frames.thumbs else Frames.worker
     worker.execute {
       if (version != generation || (spec !== latest && !sameDrag(spec))) {
         main.post { active = false; schedule() }
         return@execute
       }
+      var renderedBase: Bitmap? = null
+      var baseKey: String? = null
       val image = try {
         val count = spec.optJSONObject("sources")?.length() ?: 1
-        // Keep six square working decodes inside the existing 20 MiB cache.
-        val edge = spec.optInt("edge",800)
-        val sample = if (count > 1 && edge >= 720) min(max(800,edge),sqrt(5000000.0/count).toInt()) else edge
-        val source = if(spec.optBoolean("overlay")) Bitmap.createBitmap(1,1,Bitmap.Config.ARGB_8888) else Frames.load(appContext,spec,sample)
-        if (version == generation && (spec === latest || sameDrag(spec))) render(source,spec) { id,_ ->
-          val asset=spec.getJSONObject("sources").getJSONObject(id)
-          Frames.load(appContext,asset,sample)
+        val edge = spec.optInt("edge", 800)
+        val sample = if (count > 1 && edge >= 480) min(max(800, edge), sqrt(5000000.0 / count).toInt()) else edge
+        val source = if (spec.optBoolean("overlay")) Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888) else Frames.load(appContext, spec, sample)
+        if (version == generation && (spec === latest || sameDrag(spec))) {
+          val isSinglePhoto = !spec.has("nodes") && !spec.optBoolean("overlay") && !spec.optBoolean("small")
+          val recipe = spec.optJSONObject("recipe")
+          if (Build.VERSION.SDK_INT >= 33 && isSinglePhoto && edge >= 800 && canUseGpuGrade(recipe) && gpu.value != null) {
+            val transformed = transform(scaled(source, edge), recipe?.optJSONObject("geometry"))
+            renderedBase = transformed
+            baseKey = geometryKey(spec)
+            transformed
+          } else {
+            render(source, spec) { id, _ ->
+              val asset = spec.getJSONObject("sources").getJSONObject(id)
+              Frames.load(appContext, asset, sample)
+            }
+          }
         } else null
       } catch (_: Exception) { null }
       main.post {
         active = false
         // Drop superseded queued values. Never starve a drag whose render lasts longer than one input interval.
-        if(version == generation && isAttachedToWindow && (spec === latest || sameDrag(spec))) {
-          if(image != null) {
+        if (version == generation && isAttachedToWindow && (spec === latest || sameDrag(spec))) {
+          if (image != null) {
             frame = image
             cover = spec.optBoolean("cover")
             guides = spec.optInt("guides")
-
+            displayed = spec
+            gpuBase = renderedBase
+            gpuBaseGeoKey = baseKey
+            gpuEdge = spec.optInt("edge", 800)
+            gpuRecipe = if (renderedBase != null) spec.optJSONObject("recipe") else null
+            if (renderedBase == null && gpu.isInitialized() && Build.VERSION.SDK_INT >= 33) {
+              shaderPaint.shader = null
+              gpu.value?.clear()
+            }
             invalidate()
-            if (!spec.optBoolean("overlay") && spec === settled && spec.optInt("edge") == 800) main.postDelayed(refine, 80)
-            else if (!spec.optBoolean("overlay") && spec === latest && spec.optInt("edge") > 800 && max(width,height).coerceAtMost(1600)>spec.optInt("edge")) { latest=settled; main.postDelayed(refine,80) }
-          } else if(spec === latest && spec.optInt("edge") <= 800) onFailure(emptyMap<String,Any>())
+            if (!spec.optBoolean("overlay") && !spec.optBoolean("small") && spec === latest && targetAdaptiveEdge() > spec.optInt("edge", 800) + 64) {
+              main.postDelayed(refine, 120)
+            }
+          } else if (spec === latest && spec.optInt("edge") <= 800) {
+            onFailure(emptyMap<String, Any>())
+          }
         }
-        if(spec !== latest || version != generation) schedule()
+        if (spec !== latest || version != generation) schedule()
       }
     }
   }
+
   override fun onDraw(canvas: Canvas) {
     super.onDraw(canvas)
-    val image = frame ?: return
+    val image = frame
+    if (image == null || image.isRecycled) return
     val sx = width.toFloat() / image.width
     val sy = height.toFloat() / image.height
-    val scale = if (cover) max(sx, sy) else min(sx, sy)
-    val dx = (width - image.width * scale) / 2f
-    val dy = (height - image.height * scale) / 2f
-    dstRect.set(dx, dy, width - dx, height - dy)
-    if (Build.VERSION.SDK_INT >= 29 && Trace.isEnabled()) {
+    val baseScale = if (cover) max(sx, sy) else min(sx, sy)
+    val scale = baseScale * viewZoom
+    val drawW = image.width * scale
+    val drawH = image.height * scale
+    val maxPanX = max(0f, (drawW - width) / 2f)
+    val maxPanY = max(0f, (drawH - height) / 2f)
+    val px = viewPanX.coerceIn(-maxPanX, maxPanX)
+    val py = viewPanY.coerceIn(-maxPanY, maxPanY)
+    val dx = (width - drawW) / 2f + px
+    val dy = (height - drawH) / 2f + py
+    dstRect.set(dx, dy, dx + drawW, dy + drawH)
+    val grade = if (gpuRecipe != null) gpu.value else null
+    if (Build.VERSION.SDK_INT >= 33 && grade != null && grade.configure(image, dstRect, gpuRecipe)) {
+      shaderPaint.shader = grade.shader
+      if (Trace.isEnabled()) {
+        timed("draw.gpu.${image.width}x${image.height}") { canvas.drawRect(dstRect, shaderPaint) }
+      } else {
+        canvas.drawRect(dstRect, shaderPaint)
+      }
+    } else if (Build.VERSION.SDK_INT >= 29 && Trace.isEnabled()) {
       timed("draw.${image.width}x${image.height}") { canvas.drawBitmap(image, null, dstRect, paint) }
-    } else canvas.drawBitmap(image, null, dstRect, paint)
+    } else {
+      canvas.drawBitmap(image, null, dstRect, paint)
+    }
     if (guides > 0) {
       val inset = guides * scale
-      canvas.drawRect(dx + inset, dy + inset, width - dx - inset, height - dy - inset, guideOuterPaint)
-      canvas.drawRect(dx + inset, dy + inset, width - dx - inset, height - dy - inset, guideInnerPaint)
+      canvas.drawRect(dx + inset, dy + inset, dx + drawW - inset, dy + drawH - inset, guideOuterPaint)
+      canvas.drawRect(dx + inset, dy + inset, dx + drawW - inset, dy + drawH - inset, guideInnerPaint)
     }
   }
 }

@@ -23,13 +23,21 @@ private fun JSONObject?.number(k:String) = this?.optDouble(k,0.0) ?: 0.0
 // Same linear-light order as photo/colour.ts. Tabulate the luminance curve once per adjustment.
 // Workers never share the temporary pixel buffer with a displayed bitmap.
 private val scratch = ThreadLocal<IntArray>()
+internal fun clearScratch() {
+  scratch.remove()
+}
+internal fun canUseGpuGrade(recipe: JSONObject?): Boolean {
+  if (recipe == null) return true
+  return !recipe.has("curves") && !recipe.has("mixer") && !recipe.has("grading")
+}
 private fun grade(bitmap:Bitmap, recipe:JSONObject?):Bitmap {
   val apply = colors(recipe, false, bitmap.height) ?: return bitmap
   val w=bitmap.width
   val h=bitmap.height
-  val pixels=if (w*h <= 480*480) {
-    scratch.get()?.takeIf { it.size == w*h } ?: IntArray(w*h).also { scratch.set(it) }
-  } else IntArray(w*h)
+  val count = w * h
+  val pixels=if (count <= 800 * 800) {
+    scratch.get()?.takeIf { it.size == count } ?: IntArray(count).also { scratch.set(it) }
+  } else IntArray(count)
   bitmap.getPixels(pixels,0,w,0,0,w,h)
   apply(pixels,w,0)
   return Bitmap.createBitmap(pixels,w,h,Bitmap.Config.ARGB_8888)
@@ -293,8 +301,8 @@ internal fun renderScene(spec:JSONObject,active:()->Unit,photo:(JSONObject,Canva
 
 private fun renderInto(bitmap:Bitmap?,spec:JSONObject,load:((String,Int)->Bitmap)?,active:()->Unit,photo:((JSONObject,Canvas,Paint)->Unit)?):Bitmap {
   val full=photo!=null
-  val edge=spec.optInt("edge",800).coerceIn(64,1600)
-  val src=bitmap?.let { if (spec.optBoolean("framing") && edge==720) it else scaled(it,edge) }
+  val edge=spec.optInt("edge",800).coerceIn(64,2048)
+  val src=bitmap?.let { if (spec.optBoolean("framing") && edge <= 720) it else scaled(it,edge) }
   val recipe=spec.optJSONObject("recipe")
   val nodes=spec.optJSONArray("nodes")
   if(nodes==null) {
@@ -358,7 +366,7 @@ private fun renderInto(bitmap:Bitmap?,spec:JSONObject,load:((String,Int)->Bitmap
         val geometry=params?.optJSONObject("geometry")
         val crop=geometry?.optJSONObject("crop")
         // Simple live crops can sample the cached image directly into the clipped cell.
-        if (spec.optBoolean("framing") && edge==720 && crop!=null && !crop.has("ratio") &&
+        if (spec.optBoolean("framing") && edge <= 720 && crop!=null && !crop.has("ratio") &&
             geometry.optInt("rotation")==0 && !geometry.optBoolean("flipX") && !geometry.optBoolean("flipY") &&
             colors(params,false,input.height)==null) {
           val dw=width/crop.getDouble("width").toFloat()

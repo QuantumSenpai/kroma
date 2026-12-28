@@ -37,3 +37,9 @@ None gate graphics v1. [Graphics specification](architecture/graphics-engine.md)
 07J · [Collage and template checks](verification/07-collage-motion.md) passed locally. Handset responsiveness remains open.
 
 07J Gallery save · [Gallery measurements](verification/07-gallery-speed.md) cover native scene routing, fallback fixtures and Android readback. Physical-device timing remains open.
+
+07J-R1 Experience, design and performance rebuild · Local implementation, tests and launcher mask verification recorded in [07J-R1 evidence](verification/07j-r1.md). Android native Gradle build, emulator UI capture, and physical-device performance/thermal verification remain open (JDK/AVD external volumes unmounted). Stop at 07J-R1 boundary before 07J-R2 and Phase 08.
+
+07J-R1 review · Local regression checks and isolated JVM draft checks passed. Full native build, shader rendering, account transitions and handset review remain open before sign-off.
+
+07J-R1 Android preview · 0.1.7 (8) internal APK for handset testing using existing application ID and signing identity. Phase 2 waits for device feedback.

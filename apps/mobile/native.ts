@@ -21,6 +21,7 @@ export const engine =
 	Platform.OS === "android" && Platform.Version >= 28
 		? requireOptionalNativeModule<{
 				clear(): void;
+				haptic(kind: "tap" | "select" | "confirm"): void;
 				exportPhoto(spec: string, id: string, name: string): Promise<boolean>;
 				exportScene(spec: string, id: string, name: string): Promise<boolean>;
 				cancelExport(id: string): void;
@@ -47,6 +48,7 @@ export const Surface =
 		ViewProps & {
 			ref?: import("react").Ref<{
 				draft(value: string, revision: number): Promise<void>;
+				viewport?(zoom: number, panX: number, panY: number): Promise<void>;
 			}>;
 			spec: string;
 			onFailure: () => void;

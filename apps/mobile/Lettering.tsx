@@ -8,7 +8,8 @@ import { layoutText } from "../../packages/offline/graphics/text.ts";
 import { transform } from "../../packages/offline/graphics/layout.ts";
 import { place } from "./placement.ts";
 import { signatureId } from "./collage.ts";
-import { Button, Field, accent, styles as s } from "./ui.tsx";
+import { Button, Field, palette, space, styles as s } from "./ui.tsx";
+
 type Props = { doc: Project; id: string; change: (p: Project) => void };
 function update(doc: Project, node: SceneNode) {
 	const scene = doc.scene!;
@@ -20,6 +21,7 @@ function update(doc: Project, node: SceneNode) {
 		},
 	};
 }
+
 export function DragText({ doc, id, change }: Props) {
 	const [area, measure] = useState({ width: 0, height: 0 });
 
@@ -55,6 +57,7 @@ export function DragText({ doc, id, change }: Props) {
 		/>
 	);
 }
+
 function Handle({
 	node,
 	doc,
@@ -137,7 +140,7 @@ function Handle({
 										top: height * scale * v,
 										height: 1,
 										width: "100%",
-										backgroundColor: "#ffffff66",
+										backgroundColor: "#ffffff55",
 									}}
 								/>
 								<View
@@ -146,7 +149,7 @@ function Handle({
 										left: width * scale * v,
 										width: 1,
 										height: "100%",
-										backgroundColor: "#ffffff66",
+										backgroundColor: "#ffffff55",
 									}}
 								/>
 							</View>
@@ -157,9 +160,9 @@ function Handle({
 							style={{
 								position: "absolute",
 								left: drag.vertical * scale,
-								width: 2,
+								width: 1.5,
 								height: "100%",
-								backgroundColor: accent,
+								backgroundColor: palette.text,
 							}}
 						/>
 					)}
@@ -169,9 +172,9 @@ function Handle({
 							style={{
 								position: "absolute",
 								top: drag.horizontal * scale,
-								height: 2,
+								height: 1.5,
 								width: "100%",
-								backgroundColor: accent,
+								backgroundColor: palette.text,
 							}}
 						/>
 					)}
@@ -187,12 +190,11 @@ function Handle({
 							top: (drag?.y ?? node.y) * scale,
 							width: node.width * scale,
 							height: node.height * scale,
-
-							borderColor: accent,
+							borderColor: palette.text,
 							backgroundColor: drag
 								? node.paint.kind === "rect"
 									? node.paint.color
-									: "#b9aeff44"
+									: "#ffffff22"
 								: "transparent",
 							transform: [{ rotate: (node.rotation ?? 0) + "deg" }],
 						}}
@@ -211,7 +213,7 @@ function Handle({
 								position: "absolute",
 								inset: 0,
 								borderWidth: 1.5,
-								borderColor: accent,
+								borderColor: palette.text,
 							}}
 						/>
 					</View>
@@ -220,6 +222,7 @@ function Handle({
 		</View>
 	);
 }
+
 export function Lettering({
 	doc,
 	id,
@@ -243,7 +246,7 @@ export function Lettering({
 		!node.paint.type ||
 		layer?.kind !== "text"
 	)
-		return <Text style={s.note}>Apply a design to move its text.</Text>;
+		return <Text style={s.note}>Apply a layout to edit its text.</Text>;
 	const type = node.paint.type;
 	function edit(
 		style: Typography = type,
@@ -303,21 +306,27 @@ export function Lettering({
 		change(update(doc, { ...next, x, y }));
 	}
 	return (
-		<View style={{ gap: 8 }}>
-			<ScrollView horizontal showsHorizontalScrollIndicator={false}>
+		<View style={{ gap: space[2] }}>
+			<ScrollView
+				horizontal
+				showsHorizontalScrollIndicator={false}
+				contentContainerStyle={{ gap: space[2] }}
+			>
 				{labels.map((l, i) => (
 					<Button
 						key={l.id}
+						compact
 						label={l.id === signatureId ? "Signature" : "Text " + (i + 1)}
 						selected={id === l.id}
 						onPress={() => select(l.id)}
 					/>
 				))}
 			</ScrollView>
-			<Text style={s.note}>
-				Drag the outlined text. Snap to margins, thirds and center.
-			</Text>
-			<ScrollView horizontal showsHorizontalScrollIndicator={false}>
+			<ScrollView
+				horizontal
+				showsHorizontalScrollIndicator={false}
+				contentContainerStyle={{ gap: space[2] }}
+			>
 				{(
 					[
 						["manrope", "Manrope", undefined],
@@ -334,6 +343,7 @@ export function Lettering({
 				).map(([font, name, face]) => (
 					<Button
 						key={font}
+						compact
 						label={name}
 						face={face}
 						selected={type.font === font}
@@ -353,19 +363,28 @@ export function Lettering({
 					edit(type, text);
 				}}
 			/>
-			{!!error && <Text style={s.note}>{error}</Text>}
-			<ScrollView horizontal showsHorizontalScrollIndicator={false}>
+			{!!error && (
+				<Text style={[s.note, { color: palette.danger }]}>{error}</Text>
+			)}
+			<ScrollView
+				horizontal
+				showsHorizontalScrollIndicator={false}
+				contentContainerStyle={{ gap: space[2] }}
+			>
 				<Button
+					compact
 					label="A−"
 					onPress={() => edit({ ...type, size: Math.max(8, type.size - 4) })}
 				/>
 				<Button
+					compact
 					label="A+"
 					onPress={() => edit({ ...type, size: Math.min(256, type.size + 4) })}
 				/>
 				{(["left", "center", "right"] as const).map((align) => (
 					<Button
 						key={align}
+						compact
 						label={align}
 						selected={type.align === align}
 						onPress={() => edit({ ...type, align })}
@@ -374,6 +393,7 @@ export function Lettering({
 				{swatches.map(([name, color]) => (
 					<Button
 						key={color}
+						compact
 						label={name}
 						swatch={color}
 						selected={layer.color === color}
@@ -381,10 +401,15 @@ export function Lettering({
 					/>
 				))}
 			</ScrollView>
-			<ScrollView horizontal showsHorizontalScrollIndicator={false}>
+			<ScrollView
+				horizontal
+				showsHorizontalScrollIndicator={false}
+				contentContainerStyle={{ gap: space[2] }}
+			>
 				{[-45, -15, -5, 0, 5, 15, 45].map((n) => (
 					<Button
 						key={n}
+						compact
 						label={n + "°"}
 						selected={(node.rotation ?? 0) === n}
 						onPress={() => rotate(n)}
@@ -417,6 +442,7 @@ const swatches = [
 	["Cobalt", "#284bac"],
 	["Lilac", "#cbbeff"],
 ] as const;
+
 export function Shapes({
 	doc,
 	id,
@@ -435,7 +461,7 @@ export function Shapes({
 		scene = doc.scene,
 		page = scene?.pages[0];
 	if (!canvas || !scene || !page)
-		return <Text style={s.note}>Apply a design first.</Text>;
+		return <Text style={s.note}>Apply a layout first.</Text>;
 	const shapes = scene.nodes.filter(
 		(n) => n.paint.kind === "rect" && !n.hidden && page.children.includes(n.id),
 	);
@@ -448,7 +474,7 @@ export function Shapes({
 			y: Math.round(canvas.height * 0.4),
 			width: Math.round(canvas.width * 0.5),
 			height: Math.round(canvas.height * 0.2),
-			paint: { kind: "rect", color: accent },
+			paint: { kind: "rect", color: "#fffdf6" },
 		};
 		change({
 			...doc,
@@ -479,9 +505,14 @@ export function Shapes({
 		change(update(doc, { ...next, x, y }));
 	}
 	return (
-		<View style={{ gap: 6 }}>
-			<ScrollView horizontal showsHorizontalScrollIndicator={false}>
+		<View style={{ gap: space[2] }}>
+			<ScrollView
+				horizontal
+				showsHorizontalScrollIndicator={false}
+				contentContainerStyle={{ gap: space[2] }}
+			>
 				<Button
+					compact
 					label="+ Rectangle"
 					disabled={page.children.length >= 128}
 					onPress={add}
@@ -489,6 +520,7 @@ export function Shapes({
 				{shapes.map((n, i) => (
 					<Button
 						key={n.id}
+						compact
 						selected={n === node}
 						label={
 							n.width === canvas.width && n.height === canvas.height
@@ -501,13 +533,15 @@ export function Shapes({
 			</ScrollView>
 			{node && node.paint.kind === "rect" && (
 				<>
-					<Text style={s.note}>
-						Drag the outline to move. Shrink a full backdrop first.
-					</Text>
-					<ScrollView horizontal showsHorizontalScrollIndicator={false}>
+					<ScrollView
+						horizontal
+						showsHorizontalScrollIndicator={false}
+						contentContainerStyle={{ gap: space[2] }}
+					>
 						{swatches.map(([name, color]) => (
 							<Button
 								key={name}
+								compact
 								label={name}
 								swatch={color}
 								selected={
@@ -526,9 +560,10 @@ export function Shapes({
 							<Text style={[s.label, { width: 68 }]}>{k}</Text>
 							<Slider
 								accessibilityLabel={"Shape " + k}
-								style={{ flex: 1, height: 44 }}
-								minimumTrackTintColor={accent}
-								thumbTintColor={accent}
+								style={{ flex: 1, height: 48 }}
+								minimumTrackTintColor={palette.text}
+								maximumTrackTintColor={palette.divider}
+								thumbTintColor={palette.text}
 								minimumValue={k === "opacity" ? 0 : 1}
 								maximumValue={k === "opacity" ? 1 : canvas[k]}
 								value={node[k] ?? 1}

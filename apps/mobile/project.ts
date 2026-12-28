@@ -27,6 +27,47 @@ import { check, read } from "../../packages/offline/storage.ts";
 
 export type Format = "png" | "jpeg" | "webp";
 export type Summary = Awaited<ReturnType<Projects["list"]>>[number];
+export type GreetingPrefs = {
+	hidden: boolean;
+	message: string;
+};
+const defaultGreeting: GreetingPrefs = { hidden: false, message: "" };
+export function greetingPrefs(
+	session: Session,
+	next?: Partial<GreetingPrefs>,
+): Promise<GreetingPrefs> {
+	return session.run(async (tx) => {
+		const raw = await read<Partial<GreetingPrefs>>(tx, "studio/greeting");
+		const current: GreetingPrefs = {
+			hidden: typeof raw?.hidden === "boolean" ? raw.hidden : false,
+			message: typeof raw?.message === "string" ? raw.message.slice(0, 100) : "",
+		};
+		if (!next) return current;
+		const updated: GreetingPrefs = {
+			hidden: typeof next.hidden === "boolean" ? next.hidden : current.hidden,
+			message:
+				typeof next.message === "string"
+					? next.message.trim().slice(0, 100)
+					: current.message,
+		};
+		await tx.put("studio/greeting", JSON.stringify(updated));
+		return updated;
+	});
+}
+export function timeGreeting(
+	displayName: string,
+	prefs: GreetingPrefs = defaultGreeting,
+	date = new Date(),
+): { headline: string; subtitle?: string } | null {
+	if (prefs.hidden) return null;
+	const hour = date.getHours();
+	const period =
+		hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+	const cleanName = displayName.trim();
+	const headline = cleanName ? `${period}, ${cleanName}` : period;
+	const subtitle = prefs.message.trim() || undefined;
+	return { headline, subtitle };
+}
 export function preferences(session: Session, format?: Format) {
 	return session.run(async (tx) => {
 		const old = await read<string>(tx, "studio/format");
@@ -246,6 +287,24 @@ export function designSize(doc: Project) {
 		([w, h]) => !!doc.canvas && w * doc.canvas.height === h * doc.canvas.width,
 	);
 	return index < 0 ? 1 : index;
+}
+
+export type EditorTool =
+	| "Adjust"
+	| "Looks"
+	| "Crop"
+	| "Effects"
+	| "Layouts"
+	| "Text"
+	| "Shapes";
+
+export function availableEditorTools(doc: Project): EditorTool[] {
+	const tools: EditorTool[] = ["Adjust", "Looks", "Crop", "Effects", "Layouts"];
+	if (doc.scene) {
+		if (doc.layers.some((l) => l.content.kind === "text")) tools.push("Text");
+		tools.push("Shapes");
+	}
+	return tools;
 }
 
 export function nativeSize(doc: Project) {

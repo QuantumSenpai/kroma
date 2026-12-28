@@ -1,80 +1,146 @@
-import { useState, useRef, useImperativeHandle, type Ref } from "react";
+import {
+	memo,
+	useImperativeHandle,
+	useRef,
+	useState,
+	type Ref,
+} from "react";
 import { ScrollView, Text, View } from "react-native";
 const { default: Slider } =
 	require("@react-native-community/slider") as typeof import("@react-native-community/slider");
 import { FlipHorizontal2, RotateCcw, RotateCw } from "lucide-react-native";
 import type { PhotoRecipe } from "../../packages/contracts/photo.ts";
-import { Button, accent, styles as s } from "./ui.tsx";
+import { Button, haptic, palette, space, styles as s } from "./ui.tsx";
 
-const controls = [
+const adjustControls = [
 	"Exposure",
 	"Contrast",
-	"Saturation",
+	"Highlights",
+	"Shadows",
 	"Warmth",
-	"Grain",
+	"Saturation",
+	"Vibrance",
 ] as const;
-type Control = (typeof controls)[number];
+const effectControls = ["Grain", "Vignette"] as const;
+
+type AdjustKey = (typeof adjustControls)[number];
+type EffectKey = (typeof effectControls)[number];
+type ControlKey = AdjustKey | EffectKey;
 type Readout = (n?: number) => void;
-function Value({ value, display }: { value: number; display: Ref<Readout> }) {
+
+const Value = memo(function Value({
+	value,
+	display,
+}: {
+	value: number;
+	display: Ref<Readout>;
+}) {
 	const [drag, setDrag] = useState<number>();
 	useImperativeHandle(display, () => setDrag, []);
+	const shown = drag ?? value;
 	return (
-		<Text style={[s.label, { color: accent, width: 52 }]}>
-			{(drag ?? value).toFixed(2)}
+		<Text
+			style={[
+				s.label,
+				{
+					color: shown !== 0 ? palette.text : palette.secondary,
+					width: 48,
+					textAlign: "right",
+				},
+			]}
+		>
+			{shown > 0 ? `+${shown.toFixed(2)}` : shown.toFixed(2)}
 		</Text>
 	);
+});
+
+function readValue(recipe: PhotoRecipe, key: ControlKey): number {
+	switch (key) {
+		case "Exposure":
+			return recipe.light?.exposure ?? 0;
+		case "Contrast":
+			return recipe.light?.contrast ?? 0;
+		case "Highlights":
+			return recipe.light?.highlights ?? 0;
+		case "Shadows":
+			return recipe.light?.shadows ?? 0;
+		case "Warmth":
+			return recipe.colour?.temperature ?? 0;
+		case "Saturation":
+			return recipe.colour?.saturation ?? 0;
+		case "Vibrance":
+			return recipe.colour?.vibrance ?? 0;
+		case "Grain":
+			return recipe.detail?.grain ?? 0;
+		case "Vignette":
+			return recipe.detail?.vignette ?? 0;
+	}
 }
-export function Adjust({
-	preview,
+
+function writeValue(recipe: PhotoRecipe, key: ControlKey, raw: number): PhotoRecipe {
+	const v = Math.round(raw * 100) / 100;
+	switch (key) {
+		case "Exposure":
+			return { ...recipe, light: { ...recipe.light, exposure: v } };
+		case "Contrast":
+			return { ...recipe, light: { ...recipe.light, contrast: v } };
+		case "Highlights":
+			return { ...recipe, light: { ...recipe.light, highlights: v } };
+		case "Shadows":
+			return { ...recipe, light: { ...recipe.light, shadows: v } };
+		case "Warmth":
+			return { ...recipe, colour: { ...recipe.colour, temperature: v } };
+		case "Saturation":
+			return { ...recipe, colour: { ...recipe.colour, saturation: v } };
+		case "Vibrance":
+			return { ...recipe, colour: { ...recipe.colour, vibrance: v } };
+		case "Grain":
+			return { ...recipe, detail: { ...recipe.detail, grain: v } };
+		case "Vignette":
+			return { ...recipe, detail: { ...recipe.detail, vignette: v } };
+	}
+}
+
+function bounds(key: ControlKey): [number, number] {
+	if (key === "Exposure") return [-3, 3];
+	if (key === "Grain") return [0, 1];
+	return [-1, 1];
+}
+
+function SliderPanel<T extends ControlKey>({
+	items,
 	recipe,
+	preview,
 	apply,
 }: {
+	items: readonly T[];
 	recipe: PhotoRecipe;
 	preview: (next?: PhotoRecipe) => void;
 	apply: (next: PhotoRecipe) => void;
 }) {
-	const [key, select] = useState<Control>("Exposure");
+	const [key, select] = useState<T>(items[0]!);
 	const display = useRef<Readout>(null);
-	const value =
-		{
-			Exposure: recipe.light?.exposure,
-			Contrast: recipe.light?.contrast,
-			Saturation: recipe.colour?.saturation,
-			Warmth: recipe.colour?.temperature,
-			Grain: recipe.detail?.grain,
-		}[key] ?? 0;
-	function adjusted(n: number) {
-		const v = Math.round(n * 100) / 100;
+	const value = readValue(recipe, key);
+	const [min, max] = bounds(key);
 
-		const next = { ...recipe };
-		if (key === "Grain") next.detail = { ...recipe.detail, grain: v };
-		else if (key === "Warmth" || key === "Saturation")
-			next.colour = {
-				...recipe.colour,
-				[key === "Warmth" ? "temperature" : "saturation"]: v,
-			};
-		else
-			next.light = {
-				...recipe.light,
-				[key === "Exposure" ? "exposure" : "contrast"]: v,
-			};
-		return next;
-	}
-	function update(n: number) {
+	function commit(n: number) {
 		display.current?.(undefined);
-		if (Math.round(n * 100) / 100 === value) return preview();
-		apply(adjusted(n));
+		const rounded = Math.round(n * 100) / 100;
+		if (rounded === value) return preview();
+		apply(writeValue(recipe, key, rounded));
 	}
+
 	return (
-		<View style={{ gap: 6 }}>
+		<View style={{ gap: space[2] }}>
 			<ScrollView
 				horizontal
 				showsHorizontalScrollIndicator={false}
-				contentContainerStyle={{ gap: 4 }}
+				contentContainerStyle={{ gap: space[2] }}
 			>
-				{controls.map((c) => (
+				{items.map((c) => (
 					<Button
 						key={c}
+						compact
 						label={c}
 						selected={key === c}
 						onPress={() => {
@@ -89,33 +155,71 @@ export function Adjust({
 				<Button
 					icon={RotateCcw}
 					only
-					label="Reset adjustment"
-					disabled={!value}
+					label={`Reset ${key}`}
+					disabled={value === 0}
 					kind="quiet"
-					onPress={() => update(0)}
+					onPress={() => commit(0)}
 				/>
 				<Slider
-					key={key + value}
+					key={key}
 					style={{ flex: 1, height: 48 }}
 					accessibilityLabel={key}
 					value={value}
-					onSlidingComplete={update}
+					onSlidingComplete={commit}
 					onValueChange={(v) => {
 						display.current?.(v);
-						preview(adjusted(v));
+						preview(writeValue(recipe, key, v));
 					}}
-					minimumValue={key === "Exposure" ? -3 : key === "Grain" ? 0 : -1}
-					maximumValue={key === "Exposure" ? 3 : 1}
+					minimumValue={min}
+					maximumValue={max}
 					step={0.01}
-					thumbTintColor={accent}
-					minimumTrackTintColor={accent}
-					maximumTrackTintColor="#555"
+					thumbTintColor={palette.text}
+					minimumTrackTintColor={palette.text}
+					maximumTrackTintColor={palette.divider}
 				/>
 				<Value display={display} value={value} />
 			</View>
 		</View>
 	);
 }
+
+export const Adjust = memo(function Adjust({
+	preview,
+	recipe,
+	apply,
+}: {
+	recipe: PhotoRecipe;
+	preview: (next?: PhotoRecipe) => void;
+	apply: (next: PhotoRecipe) => void;
+}) {
+	return (
+		<SliderPanel
+			items={adjustControls}
+			recipe={recipe}
+			preview={preview}
+			apply={apply}
+		/>
+	);
+});
+
+export const Effects = memo(function Effects({
+	preview,
+	recipe,
+	apply,
+}: {
+	recipe: PhotoRecipe;
+	preview: (next?: PhotoRecipe) => void;
+	apply: (next: PhotoRecipe) => void;
+}) {
+	return (
+		<SliderPanel
+			items={effectControls}
+			recipe={recipe}
+			preview={preview}
+			apply={apply}
+		/>
+	);
+});
 
 const ratios = [
 	["Original", undefined],
@@ -124,7 +228,8 @@ const ratios = [
 	["9:16", 9 / 16],
 	["16:9", 16 / 9],
 ] as const;
-export function Crop({
+
+export const Crop = memo(function Crop({
 	recipe,
 	apply,
 }: {
@@ -133,14 +238,20 @@ export function Crop({
 }) {
 	const g = recipe.geometry ?? {};
 	return (
-		<View style={{ gap: 6 }}>
-			<ScrollView horizontal showsHorizontalScrollIndicator={false}>
+		<View style={{ gap: space[2] }}>
+			<ScrollView
+				horizontal
+				showsHorizontalScrollIndicator={false}
+				contentContainerStyle={{ gap: space[2] }}
+			>
 				{ratios.map(([label, ratio]) => (
 					<Button
 						key={label}
+						compact
 						label={label}
 						selected={g.crop?.ratio === ratio}
-						onPress={() =>
+						onPress={() => {
+							haptic("select");
 							apply({
 								...recipe,
 								geometry: {
@@ -149,15 +260,15 @@ export function Crop({
 										? { x: 0, y: 0, width: 1, height: 1, ratio }
 										: undefined,
 								},
-							})
-						}
+							});
+						}}
 					/>
 				))}
 			</ScrollView>
 			<View style={s.row}>
 				<Button
 					grow
-					label="Rotate"
+					label="Rotate 90°"
 					icon={RotateCw}
 					onPress={() =>
 						apply({
@@ -170,7 +281,7 @@ export function Crop({
 					grow
 					label="Flip"
 					icon={FlipHorizontal2}
-					selected={g.flipX}
+					selected={!!g.flipX}
 					onPress={() =>
 						apply({ ...recipe, geometry: { ...g, flipX: !g.flipX } })
 					}
@@ -178,4 +289,4 @@ export function Crop({
 			</View>
 		</View>
 	);
-}
+});

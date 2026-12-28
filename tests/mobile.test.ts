@@ -1,25 +1,31 @@
-import { galleryName } from "../apps/mobile/stage.ts";
-import { photoProject } from "../apps/mobile/project.ts";
-import { frameSpec, exportSpec } from "../apps/mobile/frames.ts";
-import { stage, cleanup } from "../packages/offline/media.ts";
-import { source } from "./fixture.ts";
+import { readFile } from "node:fs/promises";
 import { expect, test } from "vitest";
+import { withGrade } from "../apps/mobile/designs.ts";
+import { adaptiveEdge, exportSpec, frameSpec } from "../apps/mobile/frames.ts";
+import { markPaths, markPolygons } from "../apps/mobile/mark.ts";
 import {
+	availableEditorTools,
 	createPhoto,
 	design,
 	designSize,
 	designSizes,
+	greetingPrefs,
 	history,
 	media,
 	nativeSize,
+	photoProject,
 	pixels,
 	preferences,
+	timeGreeting,
 	workingPng,
 } from "../apps/mobile/project.ts";
-import { chart, chunk, testPng } from "./photo-fixture.ts";
+import { galleryName } from "../apps/mobile/stage.ts";
+import { palette } from "../apps/mobile/theme.ts";
+import { cleanup, stage } from "../packages/offline/media.ts";
 import { decodePhoto } from "../packages/offline/photo/decode.ts";
 import { Projects } from "../packages/offline/projects.ts";
-import { fixture, png } from "./fixture.ts";
+import { fixture, png, source } from "./fixture.ts";
+import { chart, chunk, testPng } from "./photo-fixture.ts";
 
 test("Android working copy removes only intact full-depth sBIT", () => {
 	const source = chart(2, 1, () => [40, 50, 60, 255]);
@@ -136,6 +142,16 @@ test("transient preview leaves recipes alone and curves reach the native rendere
 	const recipe = { version: 1, light: { exposure: 1.65 } } as const;
 	expect(frameSpec(state.document, false, recipe)).toEqual({ recipe });
 	expect(frameSpec(state.document, true, recipe)).toEqual({});
+	const fallback = withGrade(state.document, {
+		...recipe,
+		detail: { sharpen: 0.3 },
+	});
+	expect(frameSpec(fallback)).toBeUndefined();
+	const original = await pixels(s, state.document, 24);
+	expect((await pixels(s, fallback, 24)).data).not.toEqual(original.data);
+	expect((await pixels(s, fallback, 24, undefined, true)).data).toEqual(
+		original.data,
+	);
 	expect(
 		frameSpec(state.document, false, {
 			version: 1,
@@ -242,4 +258,151 @@ test("Android scene sampling keeps the exact transformed texels and grain", asyn
 		(await renderPhoto(src, { version: 1, detail: { blur: 1 } }, { nodeSize }))
 			.width,
 	).toBe(src.width);
+});
+
+test("personalised gallery greeting adapts to local time, persists preferences and hides cleanly", async ({
+	onTestFinished,
+}) => {
+	const { s, close, restart } = await fixture();
+	onTestFinished(close);
+	const morning = new Date(2026, 11, 28, 9, 15);
+	const afternoon = new Date(2026, 11, 28, 14, 30);
+	const evening = new Date(2026, 11, 28, 20, 45);
+	expect(timeGreeting("Kyzenn", undefined, morning)).toEqual({
+		headline: "Good morning, Kyzenn",
+		subtitle: undefined,
+	});
+	expect(timeGreeting("", undefined, afternoon)).toEqual({
+		headline: "Good afternoon",
+		subtitle: undefined,
+	});
+	expect(
+		timeGreeting("  ", { hidden: false, message: "Ready to shoot." }, evening),
+	).toEqual({
+		headline: "Good evening",
+		subtitle: "Ready to shoot.",
+	});
+	expect(
+		timeGreeting("Kyzenn", { hidden: true, message: "Hidden" }, morning),
+	).toBeNull();
+	expect(await greetingPrefs(s)).toEqual({ hidden: false, message: "" });
+	await greetingPrefs(s, { hidden: false, message: "  Minimal light  " });
+	const reopened = await restart();
+	expect(await greetingPrefs(reopened)).toEqual({
+		hidden: false,
+		message: "Minimal light",
+	});
+	await greetingPrefs(reopened, { hidden: true });
+	expect(await greetingPrefs(reopened)).toEqual({
+		hidden: true,
+		message: "Minimal light",
+	});
+});
+
+test("adaptive preview sizing bounds thumbnails, interactive drags and zoomed refinement", () => {
+	expect(adaptiveEdge({ small: true, contain: false })).toBe(280);
+	expect(adaptiveEdge({ small: true, contain: true })).toBe(420);
+	expect(adaptiveEdge({ interactive: true })).toBe(480);
+	expect(adaptiveEdge({ viewportEdge: 412, pixelRatio: 3, zoom: 1 })).toBe(
+		1236,
+	);
+	expect(adaptiveEdge({ viewportEdge: 412, pixelRatio: 3, zoom: 3 })).toBe(
+		2048,
+	);
+	expect(adaptiveEdge({ viewportEdge: 320, pixelRatio: 1, zoom: 1 })).toBe(800);
+});
+
+test("monochrome palette clears WCAG AA contrast and contextual tools hide inactive categories", async ({
+	onTestFinished,
+}) => {
+	const { s, close } = await fixture();
+	onTestFinished(close);
+	function luminance(hex: string) {
+		const n = Number.parseInt(hex.slice(1), 16);
+		const channels = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => {
+			const c = v / 255;
+			return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+		});
+		return (
+			0.2126 * channels[0]! + 0.7152 * channels[1]! + 0.0722 * channels[2]!
+		);
+	}
+	function contrast(a: string, b: string) {
+		const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+		return (hi! + 0.05) / (lo! + 0.05);
+	}
+	expect(contrast(palette.text, palette.bg)).toBeGreaterThanOrEqual(15);
+	expect(contrast(palette.text, palette.surface)).toBeGreaterThanOrEqual(14);
+	expect(contrast(palette.text, palette.elevated)).toBeGreaterThanOrEqual(12);
+	expect(contrast(palette.secondary, palette.bg)).toBeGreaterThanOrEqual(7);
+	expect(contrast(palette.secondary, palette.surface)).toBeGreaterThanOrEqual(
+		6.5,
+	);
+	expect(contrast(palette.actionText, palette.action)).toBeGreaterThanOrEqual(
+		15,
+	);
+	expect(contrast(palette.danger, palette.surface)).toBeGreaterThanOrEqual(4.5);
+
+	const photo = await createPhoto(s, png(32), "Quiet");
+	expect(availableEditorTools(photo.document)).toEqual([
+		"Adjust",
+		"Looks",
+		"Crop",
+		"Effects",
+		"Layouts",
+	]);
+	const poster = await design(s, photo, 0, "Quiet", "Study", 540, 675);
+	expect(availableEditorTools(poster)).toEqual([
+		"Adjust",
+		"Looks",
+		"Crop",
+		"Effects",
+		"Layouts",
+		"Text",
+		"Shapes",
+	]);
+});
+
+test("monochrome aperture-K launcher icons stay inside Android adaptive safe zone", async () => {
+	expect(markPolygons).toHaveLength(3);
+	expect(markPaths()).toHaveLength(3);
+	for (const poly of markPolygons) {
+		for (const [x, y] of poly) {
+			expect(x).toBeGreaterThanOrEqual(16);
+			expect(x).toBeLessThanOrEqual(84);
+			expect(y).toBeGreaterThanOrEqual(16);
+			expect(y).toBeLessThanOrEqual(84);
+		}
+	}
+	const icon = decodePhoto(
+		new Uint8Array(await readFile("apps/mobile/art/icon.png")),
+	);
+	const fg = decodePhoto(
+		new Uint8Array(await readFile("apps/mobile/art/foreground.png")),
+	);
+	const mono = decodePhoto(
+		new Uint8Array(await readFile("apps/mobile/art/mono.png")),
+	);
+	expect([icon.width, icon.height]).toEqual([1024, 1024]);
+	expect(Array.from(icon.data.slice(0, 4))).toEqual([10, 10, 10, 255]);
+	let maxRadius = 0;
+	let fgPixels = 0;
+	for (let y = 0; y < fg.height; y++) {
+		for (let x = 0; x < fg.width; x++) {
+			const i = 4 * (y * fg.width + x);
+			if (fg.data[i + 3]! > 0) {
+				fgPixels++;
+				const r = Math.hypot(x - 512, y - 512);
+				if (r > maxRadius) maxRadius = r;
+			}
+			if (mono.data[i + 3]! > 0) {
+				expect([mono.data[i], mono.data[i + 1], mono.data[i + 2]]).toEqual([
+					255, 255, 255,
+				]);
+			}
+		}
+	}
+	expect(fgPixels).toBeGreaterThan(20000);
+	// Android adaptive safe circle has diameter 66/108 of 1024px => radius ~312.8px.
+	expect(maxRadius).toBeLessThanOrEqual(312);
 });

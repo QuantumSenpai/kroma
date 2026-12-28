@@ -1,19 +1,27 @@
-import { useEffect, useMemo, useState } from "react";
+import {
+	memo,
+	useCallback,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import {
 	ActivityIndicator,
 	Alert,
 	BackHandler,
 	FlatList,
+	KeyboardAvoidingView,
 	Pressable,
 	ScrollView,
 	Text,
 	View,
+	useWindowDimensions,
 } from "react-native";
 import {
+	LogIn,
 	LogOut,
 	Plus,
-	PanelsTopLeft,
-	Images,
 	Search,
 	Settings2,
 	Trash2,
@@ -23,29 +31,101 @@ import { Projects, type State } from "../../packages/offline/projects.ts";
 import { settings, type Session } from "../../packages/offline/workspace.ts";
 import { Surface } from "./native.ts";
 import { pickPhoto } from "./import.ts";
-import { preferences, type Format, type Summary } from "./project.ts";
+import {
+	greetingPrefs,
+	preferences,
+	timeGreeting,
+	type Format,
+	type GreetingPrefs,
+	type Summary,
+} from "./project.ts";
 import { Preview } from "./Preview.tsx";
 import { Editor } from "./Editor.tsx";
 import {
 	Button,
 	Field,
 	Header,
-	Reveal,
-	accent,
-	panel,
+	Mark,
+	haptic,
+	palette,
+	radius,
+	space,
 	styles as s,
+	useReduced,
 } from "./ui.tsx";
+
+const ProjectCard = memo(function ProjectCard({
+	session,
+	item,
+	trash,
+	disabled,
+	width,
+	onOpen,
+}: {
+	session: Session;
+	item: Summary;
+	trash: boolean;
+	disabled: boolean;
+	width: number;
+	onOpen: (item: Summary) => void;
+}) {
+	const reduced = useReduced();
+	return (
+		<Pressable
+			accessibilityRole="button"
+			accessibilityLabel={(trash ? "Restore " : "Open ") + item.name}
+			disabled={disabled}
+			onPress={() => {
+				haptic("tap");
+				onOpen(item);
+			}}
+			style={({ pressed }) => ({
+				width,
+				gap: space[2],
+				opacity: pressed ? 0.72 : 1,
+				transform: [{ scale: pressed && !reduced ? 0.98 : 1 }],
+			})}
+		>
+			<View
+				style={{
+					backgroundColor: palette.surface,
+					aspectRatio: 0.84,
+					borderRadius: radius.md,
+					overflow: "hidden",
+				}}
+			>
+				<Preview session={session} item={item} small />
+			</View>
+			<View style={{ gap: 2, paddingHorizontal: 2 }}>
+				<Text numberOfLines={1} style={[s.strong, { fontSize: 14 }]}>
+					{item.name}
+				</Text>
+				{trash && <Text style={s.note}>Tap to restore</Text>}
+			</View>
+		</Pressable>
+	);
+});
 
 export function Studio({
 	session,
 	guest,
-	leave,
+	accountEnabled,
+	signIn,
+	signOut,
 }: {
 	session: Session;
 	guest: boolean;
-	leave: () => void;
+	accountEnabled: boolean;
+	signIn: (email: string, password: string) => Promise<void>;
+	signOut: () => Promise<void>;
 }) {
 	const projects = useMemo(() => new Projects(session), [session]);
+	const { width: windowWidth } = useWindowDimensions();
+	const columns = windowWidth >= 720 ? 3 : 2;
+	const cardWidth = Math.floor(
+		(windowWidth - space[4] * 2 - space[3] * (columns - 1)) / columns,
+	);
+
 	const [screen, setScreen] = useState<"library" | "settings" | "trash">(
 		"library",
 	);
@@ -55,55 +135,89 @@ export function Studio({
 	}>();
 	const [state, setState] = useState<State>();
 	const [rows, setRows] = useState<Summary[]>();
-	const [busy, setBusy] = useState(true);
+	const [busy, setBusy] = useState(false);
 	const [format, setFormat] = useState<Format>("png");
 	const [profile, setProfile] = useState("");
 	const [name, setName] = useState("");
+	const [greeting, setGreeting] = useState<GreetingPrefs>({
+		hidden: false,
+		message: "",
+	});
+	const [welcomeInput, setWelcomeInput] = useState("");
+	const [hideGreeting, setHideGreeting] = useState(false);
 	const [query, setQuery] = useState("");
 	const [searching, search] = useState(false);
-	const [limit, setLimit] = useState(20);
+	const [limit, setLimit] = useState(24);
+	const [showLogin, setShowLogin] = useState(false);
+	const [email, setEmail] = useState("");
+	const [password, setPassword] = useState("");
+	const [authError, setAuthError] = useState("");
+
+	const listRef = useRef<FlatList<Summary>>(null);
+	const scrollOffset = useRef(0);
 	const trash = screen === "trash";
-	function home() {
-		if (state || screen !== "library") setRows(undefined);
+
+	const home = useCallback(() => {
 		setState(undefined);
 		setScreen("library");
 		setQuery("");
 		search(false);
-		setLimit(20);
-	}
-	async function run(task: () => Promise<void>) {
-		if (busy) return;
-		setBusy(true);
-		try {
-			await task();
-		} catch (e) {
-			const message = e instanceof Error ? e.message : "";
-			Alert.alert(
-				"Could not finish",
-				/budget|too large/.test(message)
-					? "Choose a file under 128 MB. Large photos are resized on Android."
-					: /space|quota|storage/i.test(message)
-						? "Free some space and try again."
-						: /unsupported|PNG|EXIF|store|decode/.test(message)
-							? "Try a different photo. This file is not supported."
-							: "Check the file and try again. Your original is safe.",
-			);
-		} finally {
-			setBusy(false);
-		}
-	}
+		setShowLogin(false);
+		setAuthError("");
+		setPassword("");
+	}, []);
+
+	const run = useCallback(
+		async (task: () => Promise<void>) => {
+			if (busy) return;
+			setBusy(true);
+			try {
+				await task();
+			} catch (e) {
+				const message = e instanceof Error ? e.message : "";
+				Alert.alert(
+					"Could not finish",
+					/budget|too large/.test(message)
+						? "Choose a file under 128 MB. Large photos are resized on Android."
+						: /space|quota|storage/i.test(message)
+							? "Free some space and try again."
+							: /unsupported|PNG|EXIF|store|decode/.test(message)
+								? "Try a different photo. This file is not supported."
+								: "Check the file and try again. Your original is safe.",
+				);
+			} finally {
+				setBusy(false);
+			}
+		},
+		[busy],
+	);
+
 	useEffect(() => {
-		Promise.all([preferences(session), settings(session, "profile")])
-			.then(([type, data]) => {
+		let live = true;
+		Promise.all([
+			preferences(session),
+			settings(session, "profile"),
+			greetingPrefs(session),
+		])
+			.then(([type, data, greet]) => {
+				if (!live) return;
 				setFormat(type);
 				if ("displayName" in data) {
 					setName(data.displayName);
 					setProfile(data.displayName);
 				}
+				setGreeting(greet);
+				setWelcomeInput(greet.message);
+				setHideGreeting(greet.hidden);
 			})
-			.catch(() => Alert.alert("Could not load your settings"))
-			.finally(() => setBusy(false));
+			.catch(() => {
+				if (live) Alert.alert("Could not load your settings");
+			});
+		return () => {
+			live = false;
+		};
 	}, [session]);
+
 	useEffect(() => {
 		if (state || screen === "settings") return;
 		let live = true;
@@ -122,6 +236,20 @@ export function Studio({
 			live = false;
 		};
 	}, [projects, state, screen, trash, query, limit]);
+
+	// Restore scroll position when returning to the gallery.
+	useEffect(() => {
+		if (!state && screen === "library" && rows && scrollOffset.current > 0) {
+			const id = requestAnimationFrame(() => {
+				listRef.current?.scrollToOffset({
+					offset: scrollOffset.current,
+					animated: false,
+				});
+			});
+			return () => cancelAnimationFrame(id);
+		}
+	}, [state, screen, rows]);
+
 	useEffect(() => {
 		if (state) return;
 		const sub = BackHandler.addEventListener("hardwareBackPress", () => {
@@ -138,48 +266,100 @@ export function Studio({
 			return false;
 		});
 		return () => sub.remove();
-	});
+	}, [state, pending, busy, screen, searching, home]);
+
 	const [startDesign, design] = useState(false);
-	function pick(layout = false) {
-		run(async () => {
-			const controller = new AbortController();
-			try {
-				const h = await pickPhoto(
-					session,
-					(uri) => setPending({ uri, controller }),
-					controller.signal,
-				);
-				if (h) {
-					design(layout || !!h.document.scene);
+	const pick = useCallback(
+		(layout = false) => {
+			run(async () => {
+				const controller = new AbortController();
+				try {
+					const h = await pickPhoto(
+						session,
+						(uri) => setPending({ uri, controller }),
+						controller.signal,
+					);
+					if (h) {
+						design(layout || !!h.document.scene);
+						setState(h);
+					}
+				} catch (error) {
+					if (!controller.signal.aborted) throw error;
+				} finally {
+					setPending(undefined);
+				}
+			});
+		},
+		[run, session],
+	);
+
+	const openProject = useCallback(
+		(item: Summary) => {
+			run(async () => {
+				const h = await projects.open(item.id);
+				if (trash) {
+					await projects.update(h.id, h.revision, {}, false);
+					setRows((prev) => prev?.filter((row) => row.id !== h.id));
+				} else {
+					design(false);
 					setState(h);
 				}
-			} catch (error) {
-				if (!controller.signal.aborted) throw error;
-			} finally {
-				setPending(undefined);
-			}
-		});
-	}
+			});
+		},
+		[run, projects, trash],
+	);
+
+	const headerGreeting = useMemo(
+		() => timeGreeting(profile, greeting),
+		[profile, greeting],
+	);
+
+	const renderItem = useCallback(
+		({ item }: { item: Summary }) => (
+			<ProjectCard
+				session={session}
+				item={item}
+				trash={trash}
+				disabled={busy}
+				width={cardWidth}
+				onOpen={openProject}
+			/>
+		),
+		[session, trash, busy, cardWidth, openProject],
+	);
+
 	if (pending && Surface)
 		return (
-			<View style={s.page}>
-				<Surface
-					style={{ flex: 1 }}
-					spec={JSON.stringify({ key: pending.uri, uri: pending.uri })}
-					onFailure={() => {}}
-				/>
-				<Text accessibilityLiveRegion="polite" style={s.note}>
-					Saving a private copy…
-				</Text>
-				<Button
-					label="Cancel"
-					onPress={() => {
-						pending.controller.abort();
-						setPending(undefined);
+			<View style={[s.page, { paddingVertical: space[4], gap: space[4] }]}>
+				<View
+					style={{
+						flex: 1,
+						backgroundColor: palette.canvas,
+						borderRadius: radius.md,
+						overflow: "hidden",
 					}}
-				/>
+				>
+					<Surface
+						style={{ flex: 1 }}
+						spec={JSON.stringify({ key: pending.uri, uri: pending.uri })}
+						onFailure={() => {}}
+					/>
+				</View>
+				<View style={s.bar}>
+					<Text accessibilityLiveRegion="polite" style={s.note}>
+						Preparing private working copy…
+					</Text>
+					<Button
+						label="Cancel"
+						onPress={() => {
+							pending.controller.abort();
+							setPending(undefined);
+						}}
+					/>
+				</View>
 			</View>
 		);
+
 	if (state)
 		return (
 			<Editor
@@ -191,100 +371,261 @@ export function Studio({
 				format={format}
 			/>
 		);
-	if (screen === "settings")
+
+	if (screen === "settings") {
+		const greetingDirty =
+			name.trim() !== profile ||
+			welcomeInput.trim() !== greeting.message ||
+			hideGreeting !== greeting.hidden;
 		return (
-			<View style={s.page}>
+			<KeyboardAvoidingView behavior="padding" style={s.page}>
 				<Header name="Settings" back={home} />
 				<ScrollView
 					keyboardShouldPersistTaps="handled"
-					contentContainerStyle={{ paddingVertical: 22, gap: 20 }}
+					contentContainerStyle={{
+						paddingVertical: space[4],
+						gap: space[5],
+						paddingBottom: space[8],
+					}}
 				>
-					<Text style={s.label}>Your library</Text>
-					<Field
-						value={name}
-						onChangeText={setName}
-						maxLength={60}
-						placeholder="Display name"
-						accessibilityLabel="Display name"
-					/>
-					<Button
-						label="Save name"
-						disabled={busy || name.trim() === profile}
-						onPress={() =>
-							run(async () => {
-								await settings(session, "profile", {
-									schemaVersion: 1,
-									displayName: name.trim(),
-								});
-								setProfile(name.trim());
-								setName(name.trim());
-							})
-						}
-					/>
-					<View style={s.line} />
-					<Text style={s.strong}>Default file type</Text>
-					<View style={s.row}>
-						{(["png", "jpeg", "webp"] as const).map((f) => (
+					<View style={{ gap: space[3] }}>
+						<Text style={s.label}>Gallery greeting</Text>
+						<Field
+							value={name}
+							onChangeText={setName}
+							maxLength={60}
+							placeholder="Display name (optional)"
+							accessibilityLabel="Display name"
+						/>
+						<Field
+							value={welcomeInput}
+							onChangeText={setWelcomeInput}
+							maxLength={100}
+							placeholder="Custom welcome note (optional)"
+							accessibilityLabel="Custom welcome note"
+						/>
+						<View style={s.row}>
 							<Button
 								grow
-								key={f}
-								label={f.toUpperCase()}
-								selected={format === f}
-								disabled={busy}
+								label={hideGreeting ? "Greeting hidden" : "Greeting visible"}
+								selected={!hideGreeting}
+								onPress={() => setHideGreeting(!hideGreeting)}
+							/>
+							<Button
+								grow
+								kind="primary"
+								label="Save"
+								disabled={busy || !greetingDirty}
 								onPress={() =>
 									run(async () => {
-										setFormat(await preferences(session, f));
+										const cleanName = name.trim();
+										await settings(session, "profile", {
+											schemaVersion: 1,
+											displayName: cleanName,
+										});
+										const savedGreet = await greetingPrefs(session, {
+											hidden: hideGreeting,
+											message: welcomeInput.trim(),
+										});
+										setProfile(cleanName);
+										setName(cleanName);
+										setGreeting(savedGreet);
+										setWelcomeInput(savedGreet.message);
+										setHideGreeting(savedGreet.hidden);
 									})
 								}
 							/>
-						))}
+						</View>
 					</View>
-					<Text style={s.note}>
-						Exports leave out location and personal details. JPEG uses a white
-						background.
-					</Text>
+
 					<View style={s.line} />
-					<Button
-						label="Trash"
-						icon={Trash2}
-						onPress={() => {
-							setRows(undefined);
-							setQuery("");
-							search(false);
-							setScreen("trash");
-						}}
-					/>
-					<Text style={s.note}>
-						{guest ? "Guest library" : "Account library"} · Stored on this
-						device. No automatic uploads.
-					</Text>
-					<Button
-						kind="quiet"
-						label={guest ? "Leave guest mode" : "Sign out"}
-						icon={LogOut}
-						onPress={leave}
-						disabled={busy}
-					/>
+
+					<View style={{ gap: space[3] }}>
+						<Text style={s.label}>Default export format</Text>
+						<View style={s.row}>
+							{(["png", "jpeg", "webp"] as const).map((f) => (
+								<Button
+									grow
+									key={f}
+									label={f.toUpperCase()}
+									selected={format === f}
+									disabled={busy}
+									onPress={() =>
+										run(async () => {
+											setFormat(await preferences(session, f));
+										})
+									}
+								/>
+							))}
+						</View>
+						<Text style={s.note}>
+							Location and camera metadata are stripped on export. JPEG fills
+							transparency with white.
+						</Text>
+					</View>
+
+					<View style={s.line} />
+
+					<View style={{ gap: space[3] }}>
+						<Text style={s.label}>Library</Text>
+						<Button
+							label="Trash"
+							icon={Trash2}
+							onPress={() => {
+								setRows(undefined);
+								setQuery("");
+								search(false);
+								setScreen("trash");
+							}}
+						/>
+						<Text style={s.note}>
+							{guest
+								? "Local device library · Originals stay private and offline."
+								: "Signed-in library · Kept strictly separate from local guest work."}
+						</Text>
+					</View>
+
+					{accountEnabled && (
+						<>
+							<View style={s.line} />
+							<View style={{ gap: space[3] }}>
+								<Text style={s.label}>Account</Text>
+								{!guest ? (
+									<Button
+										kind="quiet"
+										label="Sign out to local library"
+										icon={LogOut}
+										disabled={busy}
+										onPress={() =>
+											run(async () => {
+												await signOut();
+												home();
+											})
+										}
+									/>
+								) : !showLogin ? (
+									<Button
+										kind="quiet"
+										label="Sign in to account library"
+										icon={LogIn}
+										disabled={busy}
+										onPress={() => setShowLogin(true)}
+									/>
+								) : (
+									<View style={{ gap: space[3] }}>
+										<Text style={s.note}>
+											Opens a separate account library on this device. Local
+											projects are never merged automatically.
+										</Text>
+										<Field
+											value={email}
+											onChangeText={setEmail}
+											autoCapitalize="none"
+											autoCorrect={false}
+											keyboardType="email-address"
+											accessibilityLabel="Email"
+											placeholder="Email"
+										/>
+										<Field
+											value={password}
+											onChangeText={setPassword}
+											secureTextEntry
+											accessibilityLabel="Password"
+											placeholder="Password"
+										/>
+										{!!authError && (
+											<Text
+												accessibilityLiveRegion="polite"
+												style={[s.note, { color: palette.danger }]}
+											>
+												{authError}
+											</Text>
+										)}
+										<View style={s.row}>
+											<Button
+												grow
+												label="Cancel"
+												disabled={busy}
+												onPress={() => {
+													setShowLogin(false);
+													setPassword("");
+													setAuthError("");
+												}}
+											/>
+											<Button
+												grow
+												kind="primary"
+												label={busy ? "Signing in…" : "Sign in"}
+												disabled={busy || !email.trim() || !password}
+												onPress={() =>
+													run(async () => {
+														setAuthError("");
+														try {
+															await signIn(email, password);
+															setPassword("");
+															setShowLogin(false);
+															home();
+														} catch {
+															setPassword("");
+															setAuthError(
+																"Could not sign in. Check your details and connection.",
+															);
+														}
+													})
+												}
+											/>
+										</View>
+									</View>
+								)}
+							</View>
+						</>
+					)}
 				</ScrollView>
-			</View>
+			</KeyboardAvoidingView>
 		);
+	}
+
 	return (
 		<View style={s.page}>
 			{trash ? (
 				<Header name="Trash" back={home} />
 			) : (
-				<View style={s.bar}>
-					<View style={s.row}>
-						<Text
-							style={{
-								fontFamily: "Serif",
-								fontSize: 52,
-								letterSpacing: -2,
-								color: "#faf9f5",
-							}}
-						>
-							kroma<Text style={{ color: accent }}>.</Text>
-						</Text>
+				<View
+					style={[
+						s.bar,
+						{
+							paddingTop: space[3],
+							paddingBottom: space[2],
+							alignItems: "flex-start",
+						},
+					]}
+				>
+					<View style={{ flex: 1, gap: space[1], paddingRight: space[2] }}>
+						{headerGreeting ? (
+							<>
+								<Text
+									numberOfLines={2}
+									style={[
+										s.title,
+										{ fontSize: 26, lineHeight: 32, letterSpacing: -0.6 },
+									]}
+								>
+									{headerGreeting.headline}
+								</Text>
+								{!!headerGreeting.subtitle && (
+									<Text numberOfLines={2} style={s.note}>
+										{headerGreeting.subtitle}
+									</Text>
+								)}
+							</>
+						) : (
+							<View style={[s.row, { minHeight: 48 }]}>
+								<Mark size={24} />
+								<Text style={[s.strong, { fontSize: 18, letterSpacing: -0.3 }]}>
+									Kroma
+								</Text>
+							</View>
+						)}
 					</View>
 					<View style={s.row}>
 						<Button
@@ -304,148 +645,132 @@ export function Studio({
 							label="Settings"
 							onPress={() => {
 								setName(profile);
+								setWelcomeInput(greeting.message);
+								setHideGreeting(greeting.hidden);
 								setScreen("settings");
 							}}
 						/>
 					</View>
 				</View>
 			)}
+
 			{searching && (
-				<Field
-					autoFocus
-					accessibilityLabel="Search projects"
-					placeholder="Search projects"
-					value={query}
-					onChangeText={setQuery}
-				/>
+				<View style={{ paddingBottom: space[3] }}>
+					<Field
+						autoFocus
+						accessibilityLabel="Search projects"
+						placeholder="Search projects"
+						value={query}
+						onChangeText={setQuery}
+					/>
+				</View>
 			)}
+
 			<FlatList
-				key={screen}
+				ref={listRef}
+				key={`${screen}-${columns}`}
 				data={rows ?? []}
 				keyboardShouldPersistTaps="handled"
-				numColumns={2}
+				numColumns={columns}
 				keyExtractor={(r) => r.id}
-				columnWrapperStyle={{ gap: 12 }}
-				contentContainerStyle={{ paddingBottom: 30, gap: 18 }}
+				columnWrapperStyle={{ gap: space[3] }}
+				contentContainerStyle={{
+					paddingTop: space[2],
+					paddingBottom: 96,
+					gap: space[5],
+					flexGrow: 1,
+				}}
+				initialNumToRender={8}
+				maxToRenderPerBatch={6}
+				windowSize={5}
+				removeClippedSubviews
+				onScroll={(e) => {
+					if (screen === "library" && !searching) {
+						scrollOffset.current = e.nativeEvent.contentOffset.y;
+					}
+				}}
+				scrollEventThrottle={64}
 				ListHeaderComponent={
-					!trash && !searching ? (
-						<View
-							style={[
-								s.row,
-								{ justifyContent: "space-between", paddingTop: 12 },
-							]}
-						>
-							<Text style={[s.strong, { fontSize: 21, letterSpacing: -0.6 }]}>
-								Library
-							</Text>
-							<Text numberOfLines={1} style={[s.label, { flexShrink: 1 }]}>
-								{profile || (guest ? "Guest" : "Account")} · Local
-							</Text>
-						</View>
+					!trash && !searching && rows && rows.length > 0 ? (
+						<Text style={s.label}>Recent projects</Text>
 					) : undefined
 				}
 				ListEmptyComponent={
-					<View style={{ marginTop: 22, gap: 17 }}>
+					<View
+						style={{
+							flex: 1,
+							justifyContent: "center",
+							alignItems: "center",
+							paddingVertical: space[8],
+							gap: space[4],
+						}}
+					>
 						{!rows ? (
-							<ActivityIndicator color={accent} />
+							<ActivityIndicator color={palette.secondary} />
 						) : trash || searching ? (
 							<Text style={s.note}>
 								{trash ? "Trash is empty." : "No matching projects."}
 							</Text>
 						) : (
-							<Reveal>
-								<View
-									style={{ paddingVertical: 55, alignItems: "center", gap: 18 }}
-								>
-									<Images size={38} strokeWidth={1.25} color={accent} />
+							<>
+								<Mark size={48} color={palette.secondary} />
+								<View style={{ alignItems: "center", gap: space[2] }}>
 									<Text
-										style={[s.title, { textAlign: "center", fontSize: 30 }]}
+										style={[
+											s.strong,
+											{ fontSize: 18, textAlign: "center" },
+										]}
 									>
-										Your first edit
+										Start your first edit
 									</Text>
 									<Text
-										style={[s.note, { textAlign: "center", maxWidth: 255 }]}
+										style={[s.note, { textAlign: "center", maxWidth: 260 }]}
 									>
-										Choose one photo to edit, or up to six to build a collage.
-										Originals stay untouched.
+										Select one photo to edit, or up to six for a collage.
+										Originals remain untouched.
 									</Text>
 								</View>
-							</Reveal>
+								<Button
+									kind="primary"
+									icon={Plus}
+									label="New edit"
+									disabled={busy}
+									onPress={() => pick(false)}
+								/>
+							</>
 						)}
 					</View>
 				}
-				renderItem={({ item }) => (
-					<Pressable
-						accessibilityRole="button"
-						accessibilityLabel={(trash ? "Restore " : "Open ") + item.name}
-						disabled={busy}
-						onPress={() =>
-							run(async () => {
-								const h = await projects.open(item.id);
-								if (trash) {
-									await projects.update(h.id, h.revision, {}, false);
-									setRows((rows) => rows?.filter((row) => row.id !== h.id));
-								} else {
-									design(false);
-									setState(h);
-								}
-							})
-						}
-						style={({ pressed }) => ({
-							width: "48%",
-							gap: 7,
-							opacity: pressed ? 0.65 : 1,
-						})}
-					>
-						<View
-							style={{
-								backgroundColor: panel,
-								aspectRatio: 0.88,
-								borderRadius: 7,
-								overflow: "hidden",
-							}}
-						>
-							<Preview session={session} item={item} small />
-						</View>
-						<Text numberOfLines={1} style={s.strong}>
-							{item.name}
-						</Text>
-						<Text style={s.label}>{trash ? "Restore" : item.kind}</Text>
-					</Pressable>
-				)}
+				renderItem={renderItem}
 				ListFooterComponent={
 					rows?.length === limit && limit < 200 ? (
-						<Button
-							label="More projects"
-							onPress={() => setLimit((n) => n + 20)}
-						/>
+						<View style={{ paddingTop: space[2] }}>
+							<Button
+								label="Load more"
+								onPress={() => setLimit((n) => n + 24)}
+							/>
+						</View>
 					) : undefined
 				}
 			/>
-			{!trash && !searching && (
-				<View style={[s.row, { paddingVertical: 12 }]}>
+
+			{!trash && !searching && rows && rows.length > 0 && (
+				<View
+					pointerEvents="box-none"
+					style={{
+						position: "absolute",
+						right: space[4],
+						bottom: space[5],
+					}}
+				>
 					<Button
-						label="Add photos"
-						grow
+						label="New edit"
 						icon={Plus}
 						kind="primary"
 						disabled={busy}
-						onPress={() => pick()}
-					/>
-					<Button
-						label="Design"
-						icon={PanelsTopLeft}
-						disabled={busy}
-						onPress={() => pick(true)}
+						onPress={() => pick(false)}
 					/>
 				</View>
-			)}
-			{busy && (
-				<ActivityIndicator
-					size="large"
-					style={{ position: "absolute", top: "50%", alignSelf: "center" }}
-					color={accent}
-				/>
 			)}
 		</View>
 	);

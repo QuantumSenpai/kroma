@@ -1,13 +1,10 @@
-import { pickPhoto } from "./import.ts";
-import { slots, gradeSlot } from "./collage.ts";
-import { Layouts, PhotoFrames } from "./Layouts.tsx";
-import { DragText, Lettering, Shapes } from "./Lettering.tsx";
-import { ExportScreen } from "./ExportScreen.tsx";
 import {
+	useCallback,
 	useEffect,
+	useImperativeHandle,
+	useMemo,
 	useRef,
 	useState,
-	useImperativeHandle,
 	type Ref,
 } from "react";
 import {
@@ -21,10 +18,8 @@ import {
 	View,
 } from "react-native";
 import {
-	Type,
-	Shapes as ShapesIcon,
-	LayoutGrid,
 	Blend,
+	ChevronLeft,
 	Copy,
 	Crop as CropIcon,
 	Download,
@@ -33,49 +28,92 @@ import {
 	History,
 	PanelsTopLeft,
 	Redo2,
+	Shapes as ShapesIcon,
 	SlidersHorizontal,
+	Sparkles,
 	Trash2,
+	Type,
 	Undo2,
 } from "lucide-react-native";
 import type { Projects, State } from "../../packages/offline/projects.ts";
 import type { PhotoRecipe } from "../../packages/contracts/photo.ts";
-import { media, history, type Format } from "./project.ts";
+import type { Project } from "../../packages/offline/workspace.ts";
+import { pickPhoto } from "./import.ts";
+import { slots, gradeSlot } from "./collage.ts";
+import { Layouts, PhotoFrames } from "./Layouts.tsx";
+import { DragText, Lettering, Shapes } from "./Lettering.tsx";
+import { ExportScreen } from "./ExportScreen.tsx";
+import {
+	availableEditorTools,
+	media,
+	history,
+	type EditorTool,
+	type Format,
+} from "./project.ts";
 import { Preview } from "./Preview.tsx";
 import { Gallery } from "./Gallery.tsx";
 import { withGrade, currentFamily } from "./designs.ts";
-import type { Project } from "../../packages/offline/workspace.ts";
-import { Adjust, Crop } from "./Tools.tsx";
+import { Adjust, Crop, Effects } from "./Tools.tsx";
 import {
 	Button,
 	Field,
 	Header,
-	accent,
-	muted,
-	panel,
+	haptic,
+	palette,
+	radius,
+	space,
 	styles as s,
+	useReduced,
 } from "./ui.tsx";
 
-const tools = [
+const allTools: readonly (readonly [EditorTool, typeof SlidersHorizontal])[] = [
 	["Adjust", SlidersHorizontal],
-	["Crop", CropIcon],
 	["Looks", Blend],
-	["Design", PanelsTopLeft],
+	["Crop", CropIcon],
+	["Effects", Sparkles],
+	["Layouts", PanelsTopLeft],
 	["Text", Type],
 	["Shapes", ShapesIcon],
-	["Project", Ellipsis],
 ] as const;
-type Tool = (typeof tools)[number][0];
-function SaveStatus({
+
+function StatusPill({
 	display,
 	pending,
+	busy,
+	before,
 }: {
 	display: Ref<(draft: boolean) => void>;
 	pending: boolean;
+	busy: boolean;
+	before: boolean;
 }) {
 	const [draft, setDraft] = useState(false);
 	useImperativeHandle(display, () => setDraft, []);
-	return <Text style={s.label}>{draft || pending ? "Preview" : "Saved"}</Text>;
+	if (!busy && !before && !draft && !pending) return null;
+	return (
+		<View
+			pointerEvents="none"
+			style={{
+				position: "absolute",
+				top: space[3],
+				alignSelf: "center",
+				backgroundColor: "#0A0A0ACC",
+				borderRadius: radius.pill,
+				paddingHorizontal: space[3],
+				paddingVertical: space[1] + 2,
+				flexDirection: "row",
+				alignItems: "center",
+				gap: space[2],
+			}}
+		>
+			{busy && <ActivityIndicator size="small" color={palette.text} />}
+			<Text style={[s.label, { color: palette.text }]}>
+				{before ? "Original" : busy ? "Saving" : "Preview"}
+			</Text>
+		</View>
+	);
 }
+
 export function Editor({
 	startDesign,
 	projects,
@@ -91,21 +129,27 @@ export function Editor({
 	close: () => void;
 	format: Format;
 }) {
+	const reduced = useReduced();
 	const [exporting, setExporting] = useState(false);
+	const [projectSheet, setProjectSheet] = useState(false);
+	const [immersed, setImmersed] = useState(false);
+	const [zoomed, setZoomed] = useState(false);
 	const draft = useRef(false);
 	const status = useRef<(value: boolean) => void>(null);
 	const cropPreview = useRef<((page?: Project) => void) | null>(null);
 	const surface = useRef<((p?: PhotoRecipe) => void) | null>(null);
-	function preview(next?: PhotoRecipe) {
+	const resetZoom = useRef<(() => void) | null>(null);
+
+	const preview = useCallback((next?: PhotoRecipe) => {
 		cropPreview.current?.();
 		surface.current?.(next);
 		if (!!next !== draft.current) {
 			draft.current = !!next;
 			status.current?.(!!next);
 		}
-	}
-	const [backPending, queueBack] = useState(false);
+	}, []);
 
+	const [backPending, queueBack] = useState(false);
 	const [busy, setBusy] = useState(false);
 	const [before, setBefore] = useState(false);
 	const [stack, setStack] = useState<{
@@ -114,26 +158,50 @@ export function Editor({
 		redo: boolean;
 	}>();
 	const [name, setName] = useState(item.document.name);
-	const [tool, select] = useState<Tool>(startDesign ? "Design" : "Adjust");
+	const [tool, select] = useState<EditorTool>(
+		startDesign ? "Layouts" : "Adjust",
+	);
 	const [photoIndex, choosePhoto] = useState(0);
-	const [grid, setGrid] = useState(false);
 	const [textId, chooseText] = useState("");
 	const [proposal, show] = useState<Project>();
 	const [expanded, expand] = useState(false);
-	function switchTo(t: Tool) {
-		setGrid(false);
-		setBefore(false);
-		preview(undefined);
-		if (t !== tool) {
-			show(undefined);
-			chooseText("");
-		}
-		select(t);
-		expand(false);
-	}
 	const [revisions, setRevisions] = useState<State[]>();
+
 	const { id, revision, document: doc } = item;
 	const session = projects.s;
+
+	const visibleToolNames = useMemo(() => availableEditorTools(doc), [doc]);
+	const visibleTools = useMemo(
+		() => allTools.filter(([name]) => visibleToolNames.includes(name)),
+		[visibleToolNames],
+	);
+
+	// Keep selected tool valid if undo/restore removes a scene.
+	useEffect(() => {
+		if (!visibleToolNames.includes(tool)) {
+			select("Adjust");
+		}
+	}, [visibleToolNames, tool]);
+
+	const switchTo = useCallback(
+		(t: EditorTool) => {
+			setProjectSheet(false);
+			setBefore(false);
+			setImmersed(false);
+			preview(undefined);
+			if (t === "Text" || t === "Shapes") {
+				resetZoom.current?.();
+			}
+			if (t !== tool) {
+				show(undefined);
+				chooseText("");
+			}
+			select(t);
+			expand(false);
+		},
+		[preview, tool],
+	);
+
 	useEffect(() => {
 		let live = true;
 		history(session, item)
@@ -149,18 +217,31 @@ export function Editor({
 			live = false;
 		};
 	}, [item, session]);
-	function back() {
+
+	const back = useCallback(() => {
 		if (busy) {
 			queueBack(true);
 			return;
 		}
 		preview(undefined);
-		if (grid) setGrid(false);
+		if (immersed) setImmersed(false);
+		else if (projectSheet) setProjectSheet(false);
 		else if (exporting) setExporting(false);
 		else if (revisions) setRevisions(undefined);
 		else if (tool !== "Adjust") switchTo("Adjust");
 		else close();
-	}
+	}, [
+		busy,
+		preview,
+		immersed,
+		projectSheet,
+		exporting,
+		revisions,
+		tool,
+		switchTo,
+		close,
+	]);
+
 	useEffect(() => {
 		if (backPending && !busy) {
 			queueBack(false);
@@ -172,29 +253,35 @@ export function Editor({
 			return true;
 		});
 		return () => sub.remove();
-	});
-	async function run(task: () => Promise<State | void>) {
-		if (busy) return;
-		setBusy(true);
-		try {
-			const result = await task();
-			if (result) {
-				show(undefined);
-				change(result);
+	}, [backPending, busy, back]);
+
+	const run = useCallback(
+		async (task: () => Promise<State | void>) => {
+			if (busy) return;
+			setBusy(true);
+			try {
+				const result = await task();
+				if (result) {
+					show(undefined);
+					change(result);
+				}
+			} catch {
+				Alert.alert(
+					"Could not save that change",
+					tool === "Layouts"
+						? "Check the selected photos and free space, or use shorter text. Your saved version is safe."
+						: "Check the photo and available space. Your last saved version is safe.",
+				);
+			} finally {
+				preview(undefined);
+				setBusy(false);
 			}
-		} catch {
-			Alert.alert(
-				"Could not save that change",
-				tool === "Design"
-					? "Check the selected photos and free space, or use shorter text. Your saved version is safe."
-					: "Check the photo and available space. Your last saved version is safe.",
-			);
-		} finally {
-			preview(undefined);
-			setBusy(false);
-		}
-	}
-	function openHistory() {
+		},
+		[busy, change, preview, tool],
+	);
+
+	const openHistory = useCallback(() => {
+		setProjectSheet(false);
 		run(async () =>
 			setRevisions(
 				(await projects.revisions(id, Math.max(0, revision - 100), 100))
@@ -202,7 +289,12 @@ export function Editor({
 					.reverse(),
 			),
 		);
-	}
+	}, [run, projects, id, revision]);
+
+	const toggleImmersed = useCallback(() => {
+		setImmersed((v) => !v);
+	}, []);
+
 	if (exporting)
 		return (
 			<ExportScreen
@@ -212,29 +304,44 @@ export function Editor({
 				back={() => setExporting(false)}
 			/>
 		);
+
 	if (revisions)
 		return (
 			<View style={s.page}>
 				<Header name="History" back={back} />
-				<ScrollView contentContainerStyle={{ gap: 14, paddingVertical: 14 }}>
+				<ScrollView
+					contentContainerStyle={{ gap: space[3], paddingVertical: space[4] }}
+				>
 					<Text style={s.note}>
 						Choose a version to restore. You can undo the change.
 					</Text>
 					{revisions.map((h) => (
-						<View key={h.revision} style={s.bar}>
-							<View style={{ flex: 1, gap: 4 }}>
+						<View
+							key={h.revision}
+							style={[
+								s.bar,
+								{
+									backgroundColor: palette.surface,
+									borderRadius: radius.md,
+									paddingHorizontal: space[4],
+									paddingVertical: space[3],
+								},
+							]}
+						>
+							<View style={{ flex: 1, gap: 2 }}>
 								<Text style={s.strong} numberOfLines={1}>
 									{h.document.name}
 								</Text>
 								<Text style={s.label}>
-									{h.document.kind} · Version {h.revision}
+									{h.document.kind} · v{h.revision}
 								</Text>
 							</View>
 							{h.revision === revision ? (
-								<Text style={[s.label, { color: accent }]}>Current</Text>
+								<Text style={[s.label, { color: palette.text }]}>Current</Text>
 							) : (
 								<Button
-									label={"Restore " + h.revision}
+									compact
+									label="Restore"
 									disabled={busy}
 									onPress={() =>
 										run(async () => {
@@ -255,14 +362,16 @@ export function Editor({
 				</ScrollView>
 			</View>
 		);
+
 	if (!doc.layers.some((l) => l.content.kind === "media"))
 		return (
-			<View style={s.page}>
+			<View style={[s.page, { gap: space[4] }]}>
 				<Header name={doc.name} back={close} />
 				<Text style={s.note}>This document has no photo to edit.</Text>
 				<Button label="History" onPress={openHistory} />
 			</View>
 		);
+
 	const photos = slots(doc);
 	const slot = photos[photoIndex] ? photoIndex : 0;
 	const photo = photos[slot] ?? media(doc);
@@ -271,6 +380,8 @@ export function Editor({
 		page.layers.find((l) => l.id === textId && l.content.kind === "text")?.id ??
 		page.layers.find((l) => l.content.kind === "text")?.id ??
 		"";
+	const draggingOverlay = (tool === "Shapes" || tool === "Text") && !before;
+
 	function commit(document: Project) {
 		run(async () => {
 			const next = await projects.update(id, revision, document);
@@ -278,6 +389,7 @@ export function Editor({
 			return next;
 		});
 	}
+
 	function append() {
 		const open = () =>
 			run(async () => {
@@ -287,7 +399,7 @@ export function Editor({
 					new AbortController().signal,
 					item,
 				);
-				if (next) switchTo("Design");
+				if (next) switchTo("Layouts");
 				return next;
 			});
 		if (doc.scene)
@@ -308,11 +420,13 @@ export function Editor({
 			),
 		);
 	}
+
 	function remove() {
 		Alert.alert("Move to trash?", "Restore this project anytime in Settings.", [
 			{ text: "Cancel", style: "cancel" },
 			{
 				text: "Move to trash",
+				style: "destructive",
 				onPress: () =>
 					run(async () => {
 						await projects.update(id, revision, {}, true);
@@ -321,42 +435,114 @@ export function Editor({
 			},
 		]);
 	}
+
+	const canUndo =
+		!busy && !proposal && stack?.item === item && stack.undo;
+	const canRedo =
+		!busy && !proposal && stack?.item === item && stack.redo;
+
 	return (
-		<KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
-			<View style={{ flex: 1 }}>
-				<Header name={doc.name} back={back}>
-					<Button
-						only
-						label="History"
-						icon={History}
-						kind="quiet"
-						disabled={busy}
-						onPress={openHistory}
-					/>
-					<Button
-						kind="primary"
-						label="Export"
-						disabled={busy}
-						icon={Download}
-						onPress={() =>
-							proposal || draft.current
-								? Alert.alert(
-										"Apply your preview first",
-										"Choose Apply or Cancel before exporting.",
-									)
-								: setExporting(true)
-						}
-					/>
-				</Header>
-				<View style={{ flex: 1, marginHorizontal: 4 }}>
+		<KeyboardAvoidingView
+			style={{ flex: 1, backgroundColor: palette.canvas }}
+			behavior="padding"
+		>
+			<View style={{ flex: 1, backgroundColor: palette.canvas }}>
+				{!immersed && (
+					<View
+						style={[
+							s.bar,
+							{
+								backgroundColor: palette.bg,
+								paddingHorizontal: space[2],
+								paddingVertical: space[1],
+								minHeight: 54,
+								borderBottomWidth: 1,
+								borderBottomColor: palette.surface,
+							},
+						]}
+					>
+						<Button
+							only
+							icon={ChevronLeft}
+							label="Back"
+							kind="quiet"
+							onPress={back}
+						/>
+						<View style={s.row}>
+							<Button
+								only
+								label="Undo"
+								icon={Undo2}
+								kind="quiet"
+								disabled={!canUndo}
+								onPress={() => run(() => projects.step(id, revision, "undo"))}
+							/>
+							<Button
+								only
+								label="Redo"
+								icon={Redo2}
+								kind="quiet"
+								disabled={!canRedo}
+								onPress={() => run(() => projects.step(id, revision, "redo"))}
+							/>
+							<Button
+								only
+								icon={Eye}
+								label="Hold to compare original"
+								selected={before}
+								kind="quiet"
+								onPressIn={() => setBefore(true)}
+								onPressOut={() => setBefore(false)}
+								onPress={() => {}}
+							/>
+							<Button
+								only
+								label="Project options"
+								icon={Ellipsis}
+								selected={projectSheet}
+								kind="quiet"
+								disabled={busy}
+								onPress={() => setProjectSheet((v) => !v)}
+							/>
+							<Button
+								compact
+								kind="primary"
+								label="Export"
+								icon={Download}
+								disabled={busy}
+								onPress={() =>
+									proposal || draft.current
+										? Alert.alert(
+												"Apply your preview first",
+												"Choose Apply or Cancel before exporting.",
+											)
+										: setExporting(true)
+								}
+							/>
+						</View>
+					</View>
+				)}
+
+				<View
+					style={{
+						flex: 1,
+						backgroundColor: palette.canvas,
+						paddingHorizontal: immersed ? 0 : space[1],
+						paddingVertical: immersed ? 0 : space[1],
+					}}
+				>
 					<Preview
 						session={session}
 						item={proposal ? { ...item, document: proposal } : item}
 						cropRef={cropPreview}
-						guides={!!proposal && tool === "Design"}
+						guides={!!proposal && tool === "Layouts"}
 						before={before}
 						slot={slot}
 						floating={tool === "Text" && !before ? activeText : undefined}
+						interactive={!draggingOverlay}
+						onTapCanvas={toggleImmersed}
+						onZoomChange={setZoomed}
+						resetZoomRef={resetZoom}
 						draftRef={surface}
 					/>
 					{tool === "Shapes" && !before && (
@@ -365,208 +551,74 @@ export function Editor({
 					{tool === "Text" && !before && (
 						<DragText doc={page} id={activeText} change={show} />
 					)}
-				</View>
-				<View style={[s.bar, { paddingHorizontal: 10 }]}>
-					<Button
-						icon={Eye}
-						label={before ? "Edits" : "Original"}
-						selected={before}
-						kind="quiet"
-						onPress={() => setBefore(!before)}
+					<StatusPill
+						display={status}
+						pending={!!proposal}
+						busy={busy}
+						before={before}
 					/>
-					{busy ? (
-						<ActivityIndicator color={accent} />
-					) : (
-						<SaveStatus display={status} pending={!!proposal} />
+					{zoomed && !immersed && (
+						<Pressable
+							accessibilityRole="button"
+							accessibilityLabel="Reset zoom"
+							onPress={() => {
+								haptic("select");
+								resetZoom.current?.();
+							}}
+							style={{
+								position: "absolute",
+								top: space[3],
+								right: space[3],
+								backgroundColor: "#141414DD",
+								borderWidth: 1,
+								borderColor: palette.divider,
+								borderRadius: radius.pill,
+								paddingHorizontal: space[3],
+								paddingVertical: space[1] + 2,
+								minHeight: 36,
+								justifyContent: "center",
+							}}
+						>
+							<Text style={[s.label, { color: palette.text }]}>Fit</Text>
+						</Pressable>
 					)}
-					<View style={s.row}>
-						<Button
-							only
-							label="Undo"
-							icon={Undo2}
-							kind="quiet"
-							disabled={
-								busy || !!proposal || stack?.item !== item || !stack.undo
-							}
-							onPress={() => run(() => projects.step(id, revision, "undo"))}
-						/>
-						<Button
-							only
-							label="Redo"
-							icon={Redo2}
-							kind="quiet"
-							disabled={
-								busy || !!proposal || stack?.item !== item || !stack.redo
-							}
-							onPress={() => run(() => projects.step(id, revision, "redo"))}
-						/>
-					</View>
 				</View>
-				<ScrollView
-					pointerEvents={busy ? "none" : "auto"}
-					key={grid ? "grid" : tool}
-					style={{
-						maxHeight:
-							grid ||
-							tool === "Shapes" ||
-							tool === "Crop" ||
-							tool === "Design" ||
-							tool === "Looks" ||
-							tool === "Text"
-								? expanded
-									? "74%"
-									: tool === "Shapes" || tool === "Text"
-										? "50%"
-										: "43%"
-								: tool === "Project"
-									? 215
-									: photos.length
-										? 194
-										: 144,
-						flexGrow: 0,
-						backgroundColor: panel,
-					}}
-					keyboardShouldPersistTaps="handled"
-					contentContainerStyle={{ paddingHorizontal: 14, paddingVertical: 10 }}
-				>
-					{grid ? (
-						<View style={{ flexDirection: "row", flexWrap: "wrap" }}>
-							{tools.map(([label, Icon]) => (
-								<Pressable
-									key={label}
-									accessibilityRole="button"
-									onPress={() => switchTo(label)}
-									style={({ pressed }) => ({
-										width: "25%",
-										alignItems: "center",
-										paddingVertical: 18,
-										gap: 8,
-										opacity: pressed ? 0.55 : 1,
-									})}
-								>
-									<Icon size={24} color={label === tool ? accent : muted} />
-									<Text style={s.note}>{label}</Text>
-								</Pressable>
-							))}
-						</View>
-					) : (
-						<>
-							{tool === "Shapes" && (
-								<Shapes
-									doc={page}
-									id={textId}
-									select={chooseText}
-									change={show}
-									uuid={() => session.uuid()}
-									save={() => commit(page)}
-									cancel={() => switchTo("Adjust")}
-								/>
-							)}
-							{tool === "Text" && (
-								<Lettering
-									key={activeText + revision}
-									doc={page}
-									id={activeText}
-									change={show}
-									select={chooseText}
-									save={() => commit(page)}
-									cancel={() => switchTo("Adjust")}
-								/>
-							)}
-							{photos.length > 0 && (tool === "Adjust" || tool === "Looks") && (
-								<ScrollView
-									horizontal
-									showsHorizontalScrollIndicator={false}
-									style={{ marginBottom: 6 }}
-								>
-									{photos.map((_, i) => (
-										<Button
-											key={doc.layers[i]!.id}
-											label={"Photo " + (i + 1)}
-											selected={i === slot}
-											onPress={() => {
-												preview();
-												show(undefined);
-												choosePhoto(i);
-												setBefore(false);
-											}}
-										/>
-									))}
-									<Button
-										label="Apply to all"
-										disabled={!!proposal}
-										onPress={() =>
-											run(() =>
-												projects.update(
-													id,
-													revision,
-													gradeSlot(doc, slot, photo.recipe, true),
-												),
-											)
-										}
-									/>
-								</ScrollView>
-							)}
-							{tool === "Design" && photos.length < 6 && (
-								<Button label="Add photos" onPress={append} />
-							)}
-							{tool === "Adjust" && (
-								<Adjust
-									key={slot}
-									preview={preview}
-									recipe={photo.recipe}
-									apply={adjust}
-								/>
-							)}
-							{tool === "Crop" &&
-								(photos.length ? (
-									<PhotoFrames
-										doc={doc}
-										page={page}
-										slot={slot}
-										choose={choosePhoto}
-										drag={(next) => cropPreview.current?.(next)}
-										change={(next) => {
-											cropPreview.current?.();
-											show(next);
-										}}
-										save={() => commit(page)}
-										cancel={() => switchTo("Adjust")}
-									/>
-								) : currentFamily(doc) ? (
-									<Button
-										label="Frame photo in Design"
-										onPress={() => switchTo("Design")}
-									/>
-								) : (
-									<Crop recipe={photo.recipe} apply={adjust} />
-								))}
-							{tool === "Design" && photos.length > 0 && (
-								<Layouts
-									key={revision}
-									session={session}
-									item={item}
-									preview={show}
-									apply={commit}
-									cancel={() => switchTo("Adjust")}
-								/>
-							)}
-							{(tool === "Looks" || (tool === "Design" && !photos.length)) && (
-								<Gallery
-									slot={slot}
-									key={id + revision + tool + slot}
-									session={session}
-									item={item}
-									preview={show}
-									expanded={expanded}
-									expand={expand}
-									looks={tool === "Looks"}
-									cancel={() => switchTo("Adjust")}
-									apply={commit}
-								/>
-							)}
-							{tool === "Project" && (
-								<View style={{ gap: 10 }}>
+
+				{!immersed && (
+					<>
+						<ScrollView
+							pointerEvents={busy ? "none" : "auto"}
+							key={projectSheet ? "project" : tool}
+							style={{
+								maxHeight: projectSheet
+									? 240
+									: tool === "Shapes" ||
+											tool === "Crop" ||
+											tool === "Layouts" ||
+											tool === "Looks" ||
+											tool === "Text"
+										? expanded
+											? "66%"
+											: tool === "Shapes" || tool === "Text"
+												? "44%"
+												: "38%"
+										: photos.length
+											? 176
+											: 128,
+								flexGrow: 0,
+								backgroundColor: palette.surface,
+								borderTopWidth: 1,
+								borderTopColor: palette.divider,
+							}}
+							keyboardShouldPersistTaps="handled"
+							contentContainerStyle={{
+								paddingHorizontal: space[4],
+								paddingVertical: space[3],
+								gap: space[2],
+							}}
+						>
+							{projectSheet ? (
+								<View style={{ gap: space[3] }}>
 									<Field
 										accessibilityLabel="Project name"
 										value={name}
@@ -591,75 +643,255 @@ export function Editor({
 											onPress={() =>
 												run(async () => {
 													const copy = await projects.duplicate(id);
+													setProjectSheet(false);
 													select("Adjust");
 													return copy;
 												})
 											}
 										/>
 									</View>
-									<Button
-										label="Move to trash"
-										kind="danger"
-										icon={Trash2}
-										onPress={remove}
-									/>
+									<View style={s.row}>
+										<Button
+											grow
+											label="History"
+											icon={History}
+											onPress={openHistory}
+										/>
+										<Button
+											grow
+											label="Trash"
+											kind="danger"
+											icon={Trash2}
+											onPress={remove}
+										/>
+									</View>
 								</View>
+							) : (
+								<>
+									{photos.length > 0 &&
+										(tool === "Adjust" ||
+											tool === "Effects" ||
+											tool === "Looks") && (
+											<ScrollView
+												horizontal
+												showsHorizontalScrollIndicator={false}
+												contentContainerStyle={{ gap: space[2] }}
+												style={{ marginBottom: space[1] }}
+											>
+												{photos.map((_, i) => (
+													<Button
+														key={doc.layers[i]!.id}
+														compact
+														label={`Photo ${i + 1}`}
+														selected={i === slot}
+														onPress={() => {
+															preview();
+															show(undefined);
+															choosePhoto(i);
+															setBefore(false);
+														}}
+													/>
+												))}
+												<Button
+													compact
+													label="Apply to all"
+													disabled={!!proposal}
+													onPress={() =>
+														run(() =>
+															projects.update(
+																id,
+																revision,
+																gradeSlot(doc, slot, photo.recipe, true),
+															),
+														)
+													}
+												/>
+											</ScrollView>
+										)}
+
+									{tool === "Adjust" && (
+										<Adjust
+											key={slot}
+											preview={preview}
+											recipe={photo.recipe}
+											apply={adjust}
+										/>
+									)}
+
+									{tool === "Effects" && (
+										<Effects
+											key={slot}
+											preview={preview}
+											recipe={photo.recipe}
+											apply={adjust}
+										/>
+									)}
+
+									{tool === "Crop" &&
+										(photos.length ? (
+											<PhotoFrames
+												doc={doc}
+												page={page}
+												slot={slot}
+												choose={choosePhoto}
+												drag={(next) => cropPreview.current?.(next)}
+												change={(next) => {
+													cropPreview.current?.();
+													show(next);
+												}}
+												save={() => commit(page)}
+												cancel={() => switchTo("Adjust")}
+											/>
+										) : currentFamily(doc) ? (
+											<Button
+												label="Frame photo in Layouts"
+												onPress={() => switchTo("Layouts")}
+											/>
+										) : (
+											<Crop recipe={photo.recipe} apply={adjust} />
+										))}
+
+									{tool === "Layouts" && photos.length < 6 && (
+										<Button label="Add photos for collage" onPress={append} />
+									)}
+
+									{tool === "Layouts" && photos.length > 0 && (
+										<Layouts
+											key={revision}
+											session={session}
+											item={item}
+											preview={show}
+											apply={commit}
+											cancel={() => switchTo("Adjust")}
+										/>
+									)}
+
+									{(tool === "Looks" ||
+										(tool === "Layouts" && !photos.length)) && (
+										<Gallery
+											slot={slot}
+											key={id + revision + tool + slot}
+											session={session}
+											item={item}
+											preview={show}
+											expanded={expanded}
+											expand={expand}
+											looks={tool === "Looks"}
+											cancel={() => switchTo("Adjust")}
+											apply={commit}
+										/>
+									)}
+
+									{tool === "Text" && (
+										<Lettering
+											key={activeText + revision}
+											doc={page}
+											id={activeText}
+											change={show}
+											select={chooseText}
+											save={() => commit(page)}
+											cancel={() => switchTo("Adjust")}
+										/>
+									)}
+
+									{tool === "Shapes" && (
+										<Shapes
+											doc={page}
+											id={textId}
+											select={chooseText}
+											change={show}
+											uuid={() => session.uuid()}
+											save={() => commit(page)}
+											cancel={() => switchTo("Adjust")}
+										/>
+									)}
+								</>
 							)}
-						</>
-					)}
-				</ScrollView>
-				<View style={{ flexDirection: "row", paddingVertical: 9 }}>
-					<Pressable
-						accessibilityRole="button"
-						accessibilityLabel="All tools"
-						disabled={!!proposal}
-						onPress={() => setGrid(!grid)}
-						style={{
-							width: 48,
-							alignItems: "center",
-							justifyContent: "center",
-							gap: 5,
-						}}
-					>
-						<LayoutGrid
-							color={proposal ? "#565c5c" : grid ? accent : muted}
-							size={21}
-						/>
-						<Text style={[s.note, { fontSize: 11 }]}>Tools</Text>
-					</Pressable>
-					<ScrollView
-						horizontal
-						showsHorizontalScrollIndicator={false}
-						contentContainerStyle={{ flexGrow: 1 }}
-					>
-						{tools.map(([label, Icon]) => {
-							const color = tool === label ? accent : muted;
-							return (
-								<Pressable
-									key={label}
-									accessibilityRole="tab"
-									accessibilityState={{ selected: tool === label }}
-									accessibilityLabel={label}
-									onPress={() => {
-										switchTo(label);
-									}}
-									style={({ pressed }) => ({
-										alignItems: "center",
-										flex: 1,
-										gap: 5,
-										minHeight: 50,
-										minWidth: 66,
-										justifyContent: "center",
-										opacity: pressed ? 0.55 : 1,
-									})}
-								>
-									<Icon color={color} size={21} strokeWidth={1.7} />
-									<Text style={[s.body, { color, fontSize: 11 }]}>{label}</Text>
-								</Pressable>
-							);
-						})}
-					</ScrollView>
-				</View>
+						</ScrollView>
+
+						<View
+							style={{
+								backgroundColor: palette.bg,
+								borderTopWidth: 1,
+								borderTopColor: palette.surface,
+								paddingVertical: space[1],
+							}}
+						>
+							<ScrollView
+								horizontal
+								showsHorizontalScrollIndicator={false}
+								contentContainerStyle={{
+									flexGrow: 1,
+									paddingHorizontal: space[2],
+									gap: space[1],
+								}}
+							>
+								{visibleTools.map(([label, Icon]) => {
+									const active = !projectSheet && tool === label;
+									const color = active ? palette.text : palette.secondary;
+									return (
+										<Pressable
+											key={label}
+											accessibilityRole="tab"
+											accessibilityState={{ selected: active }}
+											accessibilityLabel={label}
+											onPress={() => {
+												haptic("select");
+												switchTo(label);
+											}}
+											style={({ pressed }) => ({
+												alignItems: "center",
+												flex: 1,
+												gap: space[1],
+												minHeight: 52,
+												minWidth: 64,
+												paddingHorizontal: space[2],
+												justifyContent: "center",
+												borderRadius: radius.sm,
+												backgroundColor: pressed
+													? palette.active
+													: "transparent",
+												opacity: pressed ? 0.78 : 1,
+												transform: [
+													{ scale: pressed && !reduced ? 0.96 : 1 },
+												],
+											})}
+										>
+											<Icon
+												color={color}
+												size={20}
+												strokeWidth={active ? 2 : 1.6}
+											/>
+											<Text
+												style={[
+													s.body,
+													{
+														color,
+														fontSize: 11,
+														lineHeight: 14,
+														fontFamily: active ? "Bold" : "Geist",
+													},
+												]}
+											>
+												{label}
+											</Text>
+											<View
+												style={{
+													width: 16,
+													height: 2,
+													borderRadius: 1,
+													backgroundColor: active
+														? palette.text
+														: "transparent",
+												}}
+											/>
+										</Pressable>
+									);
+								})}
+							</ScrollView>
+						</View>
+					</>
+				)}
 			</View>
 		</KeyboardAvoidingView>
 	);

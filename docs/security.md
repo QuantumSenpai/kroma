@@ -83,3 +83,5 @@ R1 recovery · Keep scratch copies isolated and preserve digest verification and
 07J visual · Reference images and unverified photography stay in isolated temporary QA storage only. Exclude from source and distribution.
 
 07J studio editing · Only decode bounded local picker inputs. Downsample oversized photos into working copies. Never overwrite originals. Publish staged assets and revisions together, clean failed batches. Keep watermark content visible and removable before export.
+
+07J-R1 · Clear the outgoing library UI when its handle is locked. Do not reuse account gallery rows, settings or pending edits across workspace changes. Verify with disposable identities.

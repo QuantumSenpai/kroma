@@ -9,7 +9,7 @@ module.exports = (config) =>
 		if (!splash) throw Error("Missing Android launch theme");
 		const settings = {
 			"android:windowBackground": "@drawable/kroma_launch",
-			"android:windowSplashScreenBackground": "#090909",
+			"android:windowSplashScreenBackground": "#0A0A0A",
 			"android:windowSplashScreenAnimatedIcon": "@drawable/kroma_mark",
 		};
 		splash.item = splash.item.filter((entry) => !(entry.$.name in settings));

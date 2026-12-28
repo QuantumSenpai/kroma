@@ -1,6 +1,6 @@
 import { signed, signature, signatureId, slots, gradeSlot } from "./collage.ts";
 import type { Preset } from "../../packages/contracts/media.ts";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { Pressable, Text, View, ScrollView, Alert } from "react-native";
 const { default: Slider } =
 	require("@react-native-community/slider") as typeof import("@react-native-community/slider");
@@ -23,7 +23,16 @@ import {
 	withGrade,
 	type Point,
 } from "./designs.ts";
-import { Button, Field, styles as s, accent } from "./ui.tsx";
+import {
+	Button,
+	Field,
+	haptic,
+	palette,
+	radius,
+	space,
+	styles as s,
+	useReduced,
+} from "./ui.tsx";
 import { Preview } from "./Preview.tsx";
 
 type Props = {
@@ -37,6 +46,7 @@ type Props = {
 	expanded: boolean;
 	expand: (value: boolean) => void;
 };
+
 export function Gallery(props: Props) {
 	const [sample, set] = useState<Raster | null>();
 	const { session, item } = props;
@@ -56,11 +66,97 @@ export function Gallery(props: Props) {
 	if (!sample)
 		return (
 			<Text style={s.note}>
-				{sample === null ? "Could not read this photo." : "Reading colors…"}
+				{sample === null ? "Could not read this photo." : "Preparing looks…"}
 			</Text>
 		);
 	return <Browse {...props} sample={sample} />;
 }
+
+const VariantTile = memo(function VariantTile({
+	session,
+	item,
+	document,
+	name,
+	label,
+	reason,
+	picked,
+	expanded,
+	onPick,
+}: {
+	session: Session;
+	item: State;
+	document?: Project;
+	name: string;
+	label: string;
+	reason?: string;
+	picked: boolean;
+	expanded: boolean;
+	onPick: (name: string) => void;
+}) {
+	const reduced = useReduced();
+	const tileItem = useMemo(
+		() => (document ? { ...item, document } : undefined),
+		[item, document],
+	);
+	return (
+		<Pressable
+			accessibilityRole="button"
+			accessibilityState={{ selected: picked }}
+			accessibilityLabel={label}
+			onPress={() => {
+				haptic("select");
+				onPick(name);
+			}}
+			style={({ pressed }) => ({
+				width: expanded ? 184 : 112,
+				gap: space[1],
+				opacity: pressed ? 0.76 : 1,
+				transform: [{ scale: pressed && !reduced ? 0.97 : 1 }],
+			})}
+		>
+			<View
+				style={{
+					height: expanded ? 232 : 136,
+					padding: 2,
+					borderRadius: radius.sm,
+					borderWidth: picked ? 2 : 1,
+					borderColor: picked ? palette.text : palette.divider,
+					backgroundColor: palette.elevated,
+					overflow: "hidden",
+				}}
+			>
+				{tileItem ? (
+					<Preview small contain session={session} item={tileItem} />
+				) : (
+					<View
+						style={{ flex: 1, alignItems: "center", justifyContent: "center" }}
+					>
+						<Text style={s.note}>Check text</Text>
+					</View>
+				)}
+			</View>
+			<Text
+				numberOfLines={1}
+				style={[
+					s.body,
+					{
+						fontSize: 13,
+						lineHeight: 17,
+						fontFamily: picked ? "Bold" : "Geist",
+						color: picked ? palette.text : palette.secondary,
+					},
+				]}
+			>
+				{label}
+			</Text>
+			{!!reason && (
+				<Text numberOfLines={2} style={[s.note, { fontSize: 11, lineHeight: 14 }]}>
+					{reason}
+				</Text>
+			)}
+		</Pressable>
+	);
+});
 
 const destinations = ["Square", "Feed", "Story", "Wide"];
 const intents = {
@@ -68,6 +164,7 @@ const intents = {
 	Announcement: "launch",
 	Journal: "story",
 } as const;
+
 function Browse(props: Props & { sample: Sample }) {
 	const { session, looks, preview, apply, cancel, expanded, expand } = props;
 	const [grade, setGrade] = useState<{
@@ -356,17 +453,19 @@ function Browse(props: Props & { sample: Sample }) {
 			: variants.filter((v) => "document" in v && v.document).slice(0, 3);
 	if (!all && !looks && chosen && !rows.includes(chosen)) rows.push(chosen);
 	return (
-		<View style={{ gap: 8 }}>
+		<View style={{ gap: space[2] }}>
 			{!looks && (
 				<View style={s.row}>
 					<Button
 						grow
+						compact
 						selected={!all}
 						label="Recommended"
 						onPress={() => showAll(false)}
 					/>
 					<Button
 						grow
+						compact
 						selected={all}
 						label="Categories"
 						onPress={() => showAll(true)}
@@ -380,10 +479,15 @@ function Browse(props: Props & { sample: Sample }) {
 				</View>
 			)}
 			{!looks && (
-				<ScrollView horizontal showsHorizontalScrollIndicator={false}>
+				<ScrollView
+					horizontal
+					showsHorizontalScrollIndicator={false}
+					contentContainerStyle={{ gap: space[2] }}
+				>
 					{([3, 0, 1, 2] as const).map((index) => (
 						<Button
 							key={index}
+							compact
 							label={slideNames[index]}
 							selected={slide === index}
 							onPress={() => {
@@ -398,60 +502,32 @@ function Browse(props: Props & { sample: Sample }) {
 				horizontal
 				showsHorizontalScrollIndicator={false}
 				keyboardShouldPersistTaps="handled"
-				contentContainerStyle={{ gap: 9 }}
+				contentContainerStyle={{ gap: space[2] }}
 			>
 				{rows.map((row) => {
-					const picked = choice === row.name;
 					const label =
 						collections[row.name as keyof typeof collections]?.[0] ?? row.name;
 					return (
-						<Pressable
+						<VariantTile
 							key={label}
-							accessibilityRole="button"
-							accessibilityState={{ selected: picked }}
-							accessibilityLabel={label}
-							onPress={() => select(row.name)}
-							style={{ width: expanded ? 194 : 119, gap: 4 }}
-						>
-							<View
-								style={{
-									height: expanded ? 246 : 143,
-									padding: 3,
-									borderWidth: 2,
-									borderColor: picked ? accent : "transparent",
-								}}
-							>
-								{"document" in row && row.document ? (
-									<Preview
-										small
-										contain
-										session={session}
-										item={{ ...item, document: row.document }}
-									/>
-								) : (
-									<Text style={s.note}>Check text</Text>
-								)}
-							</View>
-							<Text
-								style={[
-									s.body,
-									{ fontSize: 13, color: picked ? accent : "#F6F5F0" },
-								]}
-							>
-								{label}
-							</Text>
-							{"reason" in row && (
-								<Text style={[s.note, { fontSize: 12, lineHeight: 15 }]}>
-									{row.reason}
-								</Text>
-							)}
-						</Pressable>
+							session={session}
+							item={item}
+							document={"document" in row ? row.document : undefined}
+							name={row.name}
+							label={label}
+							reason={"reason" in row ? row.reason : undefined}
+							picked={choice === row.name}
+							expanded={expanded}
+							onPick={select}
+						/>
 					);
 				})}
 			</ScrollView>
 			{looks && choice && choice !== "Original" && (
 				<View style={s.row}>
-					<Text style={s.label}>Strength {Math.round(strength * 100)}%</Text>
+					<Text style={[s.label, { width: 88 }]}>
+						Strength {Math.round(strength * 100)}%
+					</Text>
 					<Slider
 						accessibilityLabel="Look strength"
 						style={{ flex: 1, height: 48 }}
@@ -460,16 +536,22 @@ function Browse(props: Props & { sample: Sample }) {
 						minimumValue={0}
 						maximumValue={1}
 						onValueChange={change}
-						minimumTrackTintColor={accent}
-						thumbTintColor={accent}
+						minimumTrackTintColor={palette.text}
+						maximumTrackTintColor={palette.divider}
+						thumbTintColor={palette.text}
 					/>
 				</View>
 			)}
 			{!looks && (
 				<>
-					<ScrollView horizontal showsHorizontalScrollIndicator={false}>
+					<ScrollView
+						horizontal
+						showsHorizontalScrollIndicator={false}
+						contentContainerStyle={{ gap: space[2] }}
+					>
 						{destinations.map((d, i) => (
 							<Button
+								compact
 								selected={i === size}
 								key={d}
 								label={d + " " + ["1:1", "4:5", "9:16", "16:9"][i]}
@@ -479,9 +561,9 @@ function Browse(props: Props & { sample: Sample }) {
 					</ScrollView>
 					{choice && (
 						<>
-							<Text style={s.strong}>
+							<Text style={s.label}>
 								{collections[choice as keyof typeof collections]?.[0] ?? choice}{" "}
-								· Edit text
+								· Copy
 							</Text>
 							<Field
 								accessibilityLabel="Title"
@@ -514,11 +596,6 @@ function Browse(props: Props & { sample: Sample }) {
 							{chosen && "error" in chosen && (
 								<Text style={s.note}>{chosen.error}</Text>
 							)}
-							<Text style={s.note}>
-								{classic
-									? "Use a short title and caption."
-									: "Keep text inside the dashed line. It won't export."}
-							</Text>
 						</>
 					)}
 				</>
@@ -537,9 +614,14 @@ function Browse(props: Props & { sample: Sample }) {
 			)}
 			{!looks && (
 				<>
-					<ScrollView horizontal showsHorizontalScrollIndicator={false}>
+					<ScrollView
+						horizontal
+						showsHorizontalScrollIndicator={false}
+						contentContainerStyle={{ gap: space[2] }}
+					>
 						{Object.entries(intents).map(([label, key]) => (
 							<Button
+								compact
 								key={key}
 								label={label}
 								selected={purpose === key}
@@ -550,6 +632,7 @@ function Browse(props: Props & { sample: Sample }) {
 					<View style={s.row}>
 						<Button
 							grow
+							compact
 							label="My edits"
 							disabled={grading}
 							selected={!grade}
@@ -559,6 +642,7 @@ function Browse(props: Props & { sample: Sample }) {
 							<Button
 								key={pack.preset.name}
 								grow
+								compact
 								label={pack.preset.name}
 								disabled={grading}
 								selected={grade?.name === pack.preset.name}
@@ -571,7 +655,7 @@ function Browse(props: Props & { sample: Sample }) {
 											height,
 											purpose,
 										}).suggestions[i]!.pack.preset;
-										const item = {
+										const nextItem = {
 											...props.item,
 											document: withGrade(
 												base,
@@ -579,8 +663,8 @@ function Browse(props: Props & { sample: Sample }) {
 											),
 										};
 										setGrade({
-											item,
-											sample: await samplePhoto(session, item),
+											item: nextItem,
+											sample: await samplePhoto(session, nextItem),
 											name: preset.name,
 										});
 									} catch {
@@ -602,7 +686,7 @@ function Browse(props: Props & { sample: Sample }) {
 							{!fit &&
 								(["x", "y"] as const).map((axis) => (
 									<View key={axis} style={s.row}>
-										<Text style={s.label}>
+										<Text style={[s.label, { width: 78 }]}>
 											{axis === "x" ? "Horizontal" : "Vertical"}
 										</Text>
 										<Slider
@@ -611,8 +695,9 @@ function Browse(props: Props & { sample: Sample }) {
 											value={focus[axis]}
 											step={0.02}
 											onValueChange={(v) => move({ ...focus, [axis]: v })}
-											thumbTintColor={accent}
-											minimumTrackTintColor={accent}
+											thumbTintColor={palette.text}
+											minimumTrackTintColor={palette.text}
+											maximumTrackTintColor={palette.divider}
 										/>
 									</View>
 								))}

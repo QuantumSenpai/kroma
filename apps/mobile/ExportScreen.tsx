@@ -2,7 +2,7 @@ import { File, Paths } from "expo-file-system";
 import { sharing, saveFullPhoto } from "./native.ts";
 const configured = process.env.EXPO_PUBLIC_FACEBOOK_APP_ID ?? "";
 const appId = /^[1-9][0-9]{3,31}$/.test(configured) ? configured : "";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
 	Alert,
 	BackHandler,
@@ -17,7 +17,7 @@ import type { Session } from "../../packages/offline/workspace.ts";
 import type { State } from "../../packages/offline/projects.ts";
 import { compressAndroid, saveGallery, staged } from "./export.ts";
 import { nativeSize, type Format } from "./project.ts";
-import { Button, Header, Reveal, accent, styles as s } from "./ui.tsx";
+import { Button, Header, Reveal, palette, space, styles as s } from "./ui.tsx";
 import { Preview } from "./Preview.tsx";
 
 export function ExportScreen({
@@ -48,8 +48,10 @@ export function ExportScreen({
 	const [type, setType] = useState(format);
 	const [size, setSize] = useState(0);
 	const [busy, setBusy] = useState(false);
+	const [saved, setSaved] = useState(false);
 	const job = useRef<AbortController | null>(null);
-	function leave() {
+
+	const leave = useCallback(() => {
 		if (story && !job.current) {
 			show(undefined);
 			setSaved(false);
@@ -57,7 +59,8 @@ export function ExportScreen({
 		}
 		job.current?.abort();
 		back();
-	}
+	}, [story, back]);
+
 	useEffect(() => () => job.current?.abort(), []);
 	useEffect(() => {
 		if (!busy && !story) return;
@@ -66,8 +69,8 @@ export function ExportScreen({
 			return true;
 		});
 		return () => sub.remove();
-	});
-	const [saved, setSaved] = useState(false);
+	}, [busy, story, leave]);
+
 	const options = [nativeSize(item.document), ...Object.values(socialSizes)];
 	const [width, height] = options[size]!;
 	async function deliver(
@@ -168,9 +171,15 @@ export function ExportScreen({
 		}
 	}
 	return (
-		<View style={s.page}>
+		<View style={[s.page, { paddingHorizontal: 0 }]}>
 			<Header name={story ? "Instagram Story" : "Export"} back={leave} />
-			<View style={{ flex: 1, paddingVertical: 10 }}>
+			<View
+				style={{
+					flex: 1,
+					backgroundColor: palette.canvas,
+					padding: space[3],
+				}}
+			>
 				{story ? (
 					<Image
 						style={{ flex: 1 }}
@@ -183,8 +192,18 @@ export function ExportScreen({
 				)}
 			</View>
 			<ScrollView
-				style={{ flexGrow: 0, maxHeight: "48%" }}
-				contentContainerStyle={{ paddingVertical: 14, gap: 14 }}
+				style={{
+					flexGrow: 0,
+					maxHeight: "46%",
+					backgroundColor: palette.surface,
+					borderTopWidth: 1,
+					borderTopColor: palette.divider,
+				}}
+				contentContainerStyle={{
+					paddingHorizontal: space[4],
+					paddingVertical: space[4],
+					gap: space[3],
+				}}
 			>
 				{story ? (
 					<>
@@ -226,7 +245,7 @@ export function ExportScreen({
 				) : (
 					<>
 						<Text style={[s.label, { textAlign: "center" }]}>
-							{width} × {height} PX / {type.toUpperCase()}
+							{width} × {height} PX · {type.toUpperCase()}
 						</Text>
 						<View style={s.row}>
 							{(["png", "jpeg", "webp"] as const).map((f) => (
@@ -243,10 +262,15 @@ export function ExportScreen({
 								/>
 							))}
 						</View>
-						<ScrollView horizontal showsHorizontalScrollIndicator={false}>
+						<ScrollView
+							horizontal
+							showsHorizontalScrollIndicator={false}
+							contentContainerStyle={{ gap: space[2] }}
+						>
 							{["Full size", "1:1", "4:5", "9:16", "16:9"].map((label, i) => (
 								<Button
 									key={label}
+									compact
 									disabled={busy}
 									label={label}
 									selected={size === i}
@@ -260,7 +284,7 @@ export function ExportScreen({
 						<Text style={s.note}>
 							{size ? "Crops from the center. " : ""}
 							{type === "jpeg" ? "White background. " : ""}Location and personal
-							details removed.
+							details stripped.
 						</Text>
 						{sharing && (
 							<Button
@@ -287,7 +311,7 @@ export function ExportScreen({
 				{saved && (
 					<Reveal>
 						<View style={s.row}>
-							<Check color={accent} />
+							<Check size={18} color={palette.text} />
 							<Text accessibilityLiveRegion="polite" style={s.strong}>
 								Saved to Gallery
 							</Text>
@@ -295,7 +319,18 @@ export function ExportScreen({
 					</Reveal>
 				)}
 			</ScrollView>
-			<View style={[s.row, { paddingVertical: 10 }]}>
+			<View
+				style={[
+					s.row,
+					{
+						paddingHorizontal: space[4],
+						paddingVertical: space[3],
+						backgroundColor: palette.bg,
+						borderTopWidth: 1,
+						borderTopColor: palette.surface,
+					},
+				]}
+			>
 				<Button
 					grow
 					label={busy ? "Preparing…" : saved ? "Save again" : "Save to Gallery"}

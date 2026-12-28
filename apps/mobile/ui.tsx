@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { createContext, memo, useContext, type ReactNode } from "react";
 import {
 	Pressable,
 	StyleSheet,
@@ -7,170 +7,210 @@ import {
 	View,
 	type TextInputProps,
 } from "react-native";
-import Animated, {
-	FadeIn,
-	FadeInDown,
-	useReducedMotion,
-} from "react-native-reanimated";
+import Animated, { FadeIn, FadeInDown } from "react-native-reanimated";
+import { Svg, Path } from "react-native-svg";
 import { ChevronLeft, type LucideIcon } from "lucide-react-native";
+import { markPaths, markViewBox } from "./mark.ts";
+import { engine } from "./native.ts";
+import { motion, palette, radius, space } from "./theme.ts";
+export { motion, palette, radius, space };
 
-export const ink = "#090909",
-	paper = "#F6F5F0",
-	accent = "#50E3AA",
-	muted = "#A5A5A5",
-	panel = "#181B1D",
-	coral = "#E57561";
+export const ReducedMotionContext = createContext(false);
+export function useReduced() {
+	return useContext(ReducedMotionContext);
+}
+
+export function haptic(kind: "tap" | "select" | "confirm" = "tap") {
+	try {
+		engine?.haptic?.(kind);
+	} catch {
+		// Haptics are optional enhancement only.
+	}
+}
+
 export const styles = StyleSheet.create({
-	row: { flexDirection: "row", alignItems: "center", gap: 10 },
+	row: { flexDirection: "row", alignItems: "center", gap: space[2] },
 	bar: {
 		flexDirection: "row",
 		alignItems: "center",
 		justifyContent: "space-between",
-		gap: 8,
-		minHeight: 60,
+		gap: space[2],
+		minHeight: 52,
 	},
-	body: { fontFamily: "Geist", fontSize: 16, color: paper },
-	strong: { fontFamily: "Bold", fontSize: 16, color: paper },
+	body: {
+		fontFamily: "Geist",
+		fontSize: 15,
+		lineHeight: 22,
+		color: palette.text,
+	},
+	strong: {
+		fontFamily: "Bold",
+		fontSize: 15,
+		lineHeight: 20,
+		color: palette.text,
+	},
 	title: {
 		fontFamily: "Bold",
-		fontSize: 35,
-		letterSpacing: -1.5,
-		color: paper,
+		fontSize: 28,
+		lineHeight: 34,
+		letterSpacing: -0.8,
+		color: palette.text,
 	},
-	note: { fontFamily: "Geist", fontSize: 14, lineHeight: 21, color: muted },
+	note: {
+		fontFamily: "Geist",
+		fontSize: 13,
+		lineHeight: 19,
+		color: palette.secondary,
+	},
 	label: {
 		fontFamily: "Mono",
-		letterSpacing: 1.2,
+		letterSpacing: 0.8,
 		fontSize: 11,
-		color: muted,
+		lineHeight: 15,
+		color: palette.secondary,
 		textTransform: "uppercase",
 	},
-	line: { height: StyleSheet.hairlineWidth, backgroundColor: "#383838" },
-	page: { flex: 1, paddingHorizontal: 18 },
+	line: { height: StyleSheet.hairlineWidth, backgroundColor: palette.divider },
+	page: { flex: 1, backgroundColor: palette.bg, paddingHorizontal: space[4] },
 	input: {
 		fontFamily: "Geist",
-		fontSize: 16,
-		color: paper,
-		borderRadius: 6,
+		fontSize: 15,
+		color: palette.text,
+		borderRadius: radius.sm,
 		borderWidth: 1,
-		borderColor: "#414141",
-		paddingHorizontal: 14,
-		minHeight: 52,
-		backgroundColor: panel,
+		borderColor: palette.divider,
+		paddingHorizontal: space[3],
+		paddingVertical: space[3],
+		minHeight: 48,
+		backgroundColor: palette.surface,
 	},
 });
+
 export function Field(props: TextInputProps) {
 	return (
 		<TextInput
-			placeholderTextColor={muted}
+			placeholderTextColor={palette.secondary}
 			style={styles.input}
-			selectionColor={accent}
+			selectionColor={palette.text}
 			{...props}
 		/>
 	);
 }
-export function Button({
-	label,
-	icon: Icon,
-	only = false,
-	onPress,
-	disabled = false,
-	kind = "plain",
-	grow = false,
-	selected = false,
-	swatch,
-	face,
-}: {
+
+export type ButtonProps = {
 	label: string;
 	icon?: LucideIcon;
 	only?: boolean;
 	onPress: () => void;
+	onPressIn?: () => void;
+	onPressOut?: () => void;
 	disabled?: boolean;
 	kind?: "primary" | "plain" | "quiet" | "danger";
 	grow?: boolean;
 	selected?: boolean;
+	compact?: boolean;
 	swatch?: string;
 	face?: string;
-}) {
-	const [down, press] = useState(false);
-	const reduced = useReducedMotion();
-	const color =
-		kind === "primary"
-			? ink
+};
+
+// Zero-state Pressable button: immediate visual acknowledgement with no JS re-render on press.
+export const Button = memo(function Button({
+	label,
+	icon: Icon,
+	only = false,
+	onPress,
+	onPressIn,
+	onPressOut,
+	disabled = false,
+	kind = "plain",
+	grow = false,
+	selected = false,
+	compact = false,
+	swatch,
+	face,
+}: ButtonProps) {
+	const reduced = useReduced();
+	const primary = kind === "primary";
+	const color = primary
+		? palette.actionText
+		: kind === "danger"
+			? palette.danger
 			: selected
-				? accent
-				: kind === "danger"
-					? coral
-					: paper;
+				? palette.actionText
+				: palette.text;
+	const baseBg = primary
+		? palette.action
+		: selected
+			? palette.action
+			: kind === "plain"
+				? palette.elevated
+				: "transparent";
 	return (
 		<Pressable
 			accessibilityRole="button"
 			accessibilityLabel={label}
 			accessibilityState={{ disabled, selected }}
 			disabled={disabled}
+			hitSlop={4}
+			onPressIn={() => {
+				haptic(primary ? "confirm" : "tap");
+				onPressIn?.();
+			}}
+			onPressOut={onPressOut}
 			onPress={onPress}
-			onPressIn={() => press(true)}
-			onPressOut={() => press(false)}
-			style={grow ? { flex: 1 } : undefined}
+			style={({ pressed }) => [
+				styles.row,
+				grow ? { flex: 1 } : undefined,
+				{
+					justifyContent: "center",
+					gap: space[2],
+					minHeight: 48,
+					minWidth: 48,
+					borderRadius: primary ? radius.md : radius.sm,
+					paddingHorizontal: only ? 0 : compact ? space[3] : space[4],
+					backgroundColor:
+						pressed && !primary && !selected ? palette.active : baseBg,
+					opacity: disabled ? 0.32 : pressed ? 0.78 : 1,
+					transform: [{ scale: pressed && !reduced ? 0.97 : 1 }],
+				},
+			]}
 		>
-			<Animated.View
-				style={[
-					styles.row,
-					{
-						transitionProperty: "transform",
-						transitionDuration: reduced ? 0 : 110,
-						transform: [{ scale: down && !reduced ? 0.97 : 1 }],
-						opacity: disabled ? 0.34 : down ? 0.75 : 1,
-						justifyContent: "center",
-						gap: 7,
-						minHeight: kind === "primary" ? 54 : 48,
-						minWidth: 48,
-						borderRadius: kind === "primary" ? 14 : 10,
-						paddingHorizontal: only ? 0 : grow ? 7 : 12,
-						backgroundColor:
-							kind === "primary"
-								? accent
-								: selected
-									? "#183B31"
-									: kind === "plain"
-										? panel
-										: "transparent",
-					},
-				]}
-			>
-				{swatch && (
-					<View
-						style={{
-							width: 17,
-							height: 17,
-							borderRadius: 9,
-							backgroundColor: swatch,
-							borderWidth: 1,
-							borderColor: "#ffffff55",
-						}}
-					/>
-				)}
-				{Icon && <Icon size={only ? 22 : 19} strokeWidth={1.7} color={color} />}
-				{!only && (
-					<Text
-						style={[
-							styles.strong,
-							{
-								color,
-								fontFamily: face ?? "Bold",
-								fontSize: face ? 18 : kind === "primary" ? 16 : 14,
-								flexShrink: 1,
-								textAlign: "center",
-							},
-						]}
-					>
-						{label}
-					</Text>
-				)}
-			</Animated.View>
+			{swatch && (
+				<View
+					style={{
+						width: 16,
+						height: 16,
+						borderRadius: radius.pill,
+						backgroundColor: swatch,
+						borderWidth: 1,
+						borderColor: selected ? "#00000044" : "#ffffff44",
+					}}
+				/>
+			)}
+			{Icon && (
+				<Icon size={only ? 20 : 18} strokeWidth={1.75} color={color} />
+			)}
+			{!only && (
+				<Text
+					numberOfLines={1}
+					style={[
+						styles.strong,
+						{
+							color,
+							fontFamily: face ?? "Bold",
+							fontSize: face ? 17 : 14,
+							flexShrink: 1,
+							textAlign: "center",
+						},
+					]}
+				>
+					{label}
+				</Text>
+			)}
 		</Pressable>
 	);
-}
+});
+
 export function Reveal({
 	children,
 	delay = 0,
@@ -178,17 +218,20 @@ export function Reveal({
 	children: ReactNode;
 	delay?: number;
 }) {
-	const reduce = useReducedMotion();
+	const reduce = useReduced();
 	return (
 		<Animated.View
 			entering={
-				reduce ? FadeIn.duration(120) : FadeInDown.duration(300).delay(delay)
+				reduce
+					? FadeIn.duration(100)
+					: FadeInDown.duration(motion.panel).delay(delay)
 			}
 		>
 			{children}
 		</Animated.View>
 	);
 }
+
 export function Header({
 	name,
 	back,
@@ -199,7 +242,16 @@ export function Header({
 	children?: ReactNode;
 }) {
 	return (
-		<View style={[styles.bar, { paddingHorizontal: 8, minHeight: 66 }]}>
+		<View
+			style={[
+				styles.bar,
+				{
+					paddingHorizontal: space[2],
+					paddingVertical: space[1],
+					minHeight: 56,
+				},
+			]}
+		>
 			<Button
 				icon={ChevronLeft}
 				only
@@ -207,47 +259,37 @@ export function Header({
 				kind="quiet"
 				onPress={back}
 			/>
-			<Text numberOfLines={1} style={[styles.strong, { flex: 1 }]}>
+			<Text numberOfLines={1} style={[styles.strong, { flex: 1, fontSize: 16 }]}>
 				{name}
 			</Text>
 			{children}
 		</View>
 	);
 }
-import { pieces } from "./mark.ts";
-export function Mark({
-	size = 30,
-	animated = false,
+
+const paths = markPaths();
+export const Mark = memo(function Mark({
+	size = 48,
+	color = palette.text,
 }: {
 	size?: number;
-	animated?: boolean;
+	color?: string;
 }) {
-	const reduce = useReducedMotion();
-	const u = size / 9;
 	return (
 		<View
 			accessible
 			accessibilityLabel="Kroma"
-			style={{ width: 7 * u, height: size }}
+			style={{ width: size, height: size }}
 		>
-			{pieces.map(([x = 0, y = 0, w = 1, h = 1], i) => (
-				<Animated.View
-					key={x + "-" + y}
-					entering={
-						animated && !reduce
-							? FadeInDown.duration(300).delay(i * 65)
-							: undefined
-					}
-					style={{
-						position: "absolute",
-						left: x * u,
-						top: y * u,
-						width: w * u,
-						height: h * u,
-						backgroundColor: accent,
-					}}
-				/>
-			))}
+			<Svg
+				width={size}
+				height={size}
+				viewBox={`0 0 ${markViewBox} ${markViewBox}`}
+			>
+				{paths.map((d) => (
+					<Path key={d} d={d} fill={color} />
+				))}
+			</Svg>
 		</View>
 	);
-}
+});
